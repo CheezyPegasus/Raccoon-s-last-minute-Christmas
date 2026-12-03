@@ -16,20 +16,24 @@ var identity := ""
 var current_pose := ""
 var frames: Dictionary[String, Texture2D] = {}
 var sprite: Sprite3D
+var visual: Node3D
 var gait := 0.0
 
 
 func _ready() -> void:
+	visual = Node3D.new()
+	add_child(visual)
 	sprite = Sprite3D.new()
 	sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	sprite.pixel_size = STANDING_HEIGHT / 530.0
 	sprite.shaded = false
-	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	# Blend before the frosted pane, while keeping the opaque world depth test.
+	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
 	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# All frames share a floor anchor at y=580 in a 640-pixel canvas.
 	sprite.offset.y = 260.0
-	add_child(sprite)
+	visual.add_child(sprite)
 
 	var shadow := MeshInstance3D.new()
 	var mesh := PlaneMesh.new()
@@ -40,14 +44,13 @@ func _ready() -> void:
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://game/character_shadow.gdshader")
 	shadow.material_override = material
-	add_child(shadow)
+	visual.add_child(shadow)
 
 
 func set_foreground(enabled: bool) -> void:
 	if sprite.no_depth_test == enabled:
 		return
 	sprite.no_depth_test = enabled
-	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED if enabled else SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
 	sprite.render_priority = 5 if enabled else 0
 
 

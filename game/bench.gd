@@ -8,6 +8,12 @@ signal committed
 const SERIF = preload("res://assets/alegreya-bold.ttf")
 const JOBS = preload("res://game/jobs.gd")
 const NIGHT = preload("res://game/night.gd")
+const TreeStar = preload("res://game/tree_star.gd")
+const TaskSounds = preload("res://game/task_sounds.gd")
+const DROP_SOUNDS := {"books":"thud", "lining":"paper", "pages":"paper", "postcard":"paper",
+	"mail_trays":"paper", "mittens":"cloth", "satchel":"cloth", "blanket":"cloth", "batteries":"click"}
+const ITEM_SOUNDS := {"pad":"paper", "house":"ceramic", "scarf":"cloth", "charger":"cloth",
+	"beanie":"cloth", "stamp":"paper", "letter":"paper"}
 const STAR_PLACES := {
 	"A": [["cardboard","Moving box"],["stool","Under the stool"],["sleeve","Laptop sleeve"]],
 	"B": [["book_green","Field guide"],["book_red","Paperback"],["book_rose","Notebook"]],
@@ -35,6 +41,7 @@ const LINER_COLOR := {
 var camera: Camera3D
 var models: Node3D
 var worktop: Node3D
+var sounds: TaskSounds
 var contents: Node3D
 var task := ""
 var stage: Dictionary
@@ -57,13 +64,16 @@ var liner_pieces: Array[PackedVector2Array] = []
 var craft: Craft
 var folding: Folding
 var washing: Washing
-var correct_star := 0
+var correct_star := -1
+var revealed_star: Node3D
 var star_search: Dictionary
 
 
 func initialize(asset_library: Node3D, view: Camera3D) -> void:
 	models = asset_library
 	camera = view
+	sounds = TaskSounds.new()
+	add_child(sounds)
 	for food: String in ["croissant","pretzel","apple"]:
 		for part: MeshInstance3D in models.get_node(food).find_children("*","MeshInstance3D",true,false):
 			var paint := part.get_active_material(0) as StandardMaterial3D
@@ -88,8 +98,12 @@ func mesh_box(at: Vector3, dims: Vector3, color: Color) -> MeshInstance3D:
 
 
 func prop(kind: String, at: Vector3, scale_factor := 1.0, parent: Node3D = null) -> Node3D:
-	var source := models.get_node(NodePath(kind)) as Node3D
-	var node := source.duplicate() as Node3D
+	var node: Node3D
+	if kind == "tree_star":
+		node = TreeStar.new()
+	else:
+		var source := models.get_node(NodePath(kind)) as Node3D
+		node = source.duplicate() as Node3D
 	(parent if parent != null else contents).add_child(node)
 	node.position = at
 	node.scale = Vector3.ONE * scale_factor
@@ -97,6 +111,7 @@ func prop(kind: String, at: Vector3, scale_factor := 1.0, parent: Node3D = null)
 
 
 func clear() -> void:
+	sounds.set_pouring(false)
 	worktop.show()
 	if is_instance_valid(contents):
 		remove_child(contents)
@@ -112,6 +127,7 @@ func clear() -> void:
 	item_labels.clear()
 	item_flipped.clear()
 	search_models.clear()
+	revealed_star = null
 	selected = ""
 	held = ""
 	hover = ""
@@ -143,8 +159,10 @@ func open_job(id: String, draft: Dictionary, run_seed: int) -> void:
 		var legacy := placed.size() if stage.kind == "gild" and not placed.has("craft") else 0
 		if not placed.has("craft"):
 			placed["craft"] = {}
-		craft.setup(self,stage.kind,placed.craft,legacy)
-		updated.emit(craft.instruction(),craft.phase,craft.paths.size())
+		if stage.kind == "paint_ball" and not placed.craft.has("paint_ball"):
+			placed["craft"] = {"paint_ball":true}
+		craft.setup(self,stage.kind,placed.craft,legacy,run_seed)
+		updated.emit(craft.instruction(),craft.phase,craft.step_count())
 		return
 	if scene == "fold":
 		folding = Folding.new()
@@ -264,8 +282,9 @@ func draw_scene(scene: String) -> void:
 			prop("cardboard",center,2.04)
 		"mittens":
 			for i in range(stage.slots.size()):
-				var key: String = stage.slots[i][0]
-				prop("mitten_"+key+"_mate",slot_position(scene,i,4)+Vector3(-.65,-.05,0),1.03)
+				var fixed_model: String = stage.slots[i][3]
+				var offset_x := -.65 if fixed_model.ends_with("_mate") else .65
+				prop(fixed_model,slot_position(scene,i,4)+Vector3(offset_x,0,0),1.03)
 		"satchel":
 			prop("satchel",center,1.74)
 			contents.add_child(mesh_box(center+Vector3(0,.17,.02),Vector3(.065,.27,1.08),Color("#b99776")))
@@ -318,8 +337,10 @@ func slot_position(scene: String, i: int, n: int) -> Vector3:
 		"parcel":
 			return center + Vector3(0,[.081,.37][i],0)
 		"mittens":
-			return center + [Vector3(-.53,0,-.72),Vector3(.90,0,-.72),
-				Vector3(-.53,0,.64),Vector3(.90,0,.64)][i]
+			var pair_center: Vector3 = [Vector3(-.855,0,-.72),Vector3(.575,0,-.72),
+				Vector3(-.855,0,.64),Vector3(.575,0,.64)][i]
+			var target_side := .325 if String(stage.slots[i][3]).ends_with("_mate") else -.325
+			return center + pair_center + Vector3(target_side,0,0)
 		"satchel":
 			return center + Vector3(-.49 if i == 0 else .52,.15,0)
 		"batteries":
@@ -511,8 +532,6 @@ func fit_piece(slot: String, item: String) -> void:
 			node.rotation.y = -.045 * float(item)
 		elif stage.scene == "batteries":
 			node.rotation.y = PI if slot == "left" else 0.0
-		elif stage.scene == "mittens":
-			node.rotation.y = .14
 		elif stage.scene == "postcard" and slot == "stamp":
 			node.rotation.y = -.13
 		node.position.y += .12
@@ -573,6 +592,7 @@ func nearest_target(point: Vector2) -> String:
 
 
 func cancel_drag() -> void:
+	sounds.set_pouring(false)
 	if craft != null:
 		craft.down = false
 	if items.has(held):
@@ -591,6 +611,10 @@ func screen_hits_label(point: Vector2, target: Label3D, radius: float) -> bool:
 func input_at(event: InputEvent) -> void:
 	if craft != null:
 		if event is InputEventMouseMotion or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
+			var motion := event is InputEventMouseMotion
+			if craft.bauble != null:
+				craft.paint_ball_input(event.position, not motion and event.pressed, motion)
+				return
 			var hit: Variant = project_mouse(event.position,craft.height)
 			if event is InputEventMouseButton and event.pressed and craft.uses_wrap_guides() and not craft.done:
 				var path: PackedVector2Array = craft.paths[craft.phase]
@@ -599,7 +623,6 @@ func input_at(event: InputEvent) -> void:
 				elif screen_hits_label(event.position,craft.end_label,36.0):
 					hit = craft.at(path[-1])
 			if hit != null:
-				var motion := event is InputEventMouseMotion
 				craft.event(Vector2(hit.x,hit.z),not motion and event.pressed,motion)
 
 		return
@@ -645,6 +668,7 @@ func fold_side(side: String) -> void:
 	if folding == null or not folding.hinges.has(side) or placed.has(side):
 		return
 	placed[side] = true
+	sounds.hit("paper")
 	if folding.tabs.has(side):
 		folding.tabs[side].hide()
 	committed.emit()
@@ -661,11 +685,16 @@ func advance(delta: float) -> void:
 		completed.emit()
 	elif washing != null:
 		var previous: String = washing.status
+		var before := float(placed.get("wash_time",-1.0))
 		if washing.update(delta):
 			washing = null
 			completed.emit()
-		elif placed.has("wash_time") and previous != washing.status:
-			updated.emit(washing.status,0,0)
+		elif placed.has("wash_time"):
+			var now: float = placed.wash_time
+			if now > 1.94 and now < 4.59 and floori(before * 2.0) != floori(now * 2.0):
+				sounds.hit("claw_scrub",170)
+			if previous != washing.status:
+				updated.emit(washing.status,0,0)
 
 
 func begin_drag(point: Vector2) -> void:
@@ -684,6 +713,8 @@ func begin_drag(point: Vector2) -> void:
 func move_drag(point: Vector2) -> void:
 	if not moved and start_mouse.distance_to(point) < 6:
 		return
+	if not moved and DROP_SOUNDS.get(stage.scene) in ["cloth","paper"]:
+		sounds.hit(DROP_SOUNDS[stage.scene])
 	moved = true
 	var target := nearest_target(point)
 	var height := .40
@@ -730,6 +761,7 @@ func try_drop(item: String, slot: String) -> void:
 		updated.emit("Turn the cell with R or the mouse wheel. Gold goes against +.",placed.size(),targets.size())
 		return
 	placed[slot] = item
+	sounds.hit(ITEM_SOUNDS.get(item,DROP_SOUNDS.get(stage.scene,"thud")))
 	committed.emit()
 	selected = ""
 	var node: Node3D = items[item]
@@ -763,6 +795,7 @@ func paw_input(point: Vector2) -> void:
 	var edge := camera.unproject_position(washing.press_here.global_position+camera.global_basis.x*.38)
 	if point.distance_to(handle) <= edge.distance_to(handle):
 		placed.wash_time = 0.0
+		sounds.hit("click")
 		committed.emit()
 		updated.emit("A little gel in one paw.",0,0)
 
@@ -777,6 +810,7 @@ func test_lantern(point: Vector2) -> void:
 	glow.omni_range = 2.72
 	glow.position = LANTERN_CENTER + Vector3(0,.74,.33)
 	contents.add_child(glow)
+	sounds.hit("click")
 	completed.emit()
 
 
@@ -795,28 +829,39 @@ func open_star(room: String, index: int, searched: Dictionary) -> void:
 		if searched.has(i):
 			model.rotation.x = .32
 		word(("✓  " if searched.has(i) else "")+places[i][1], at + Vector3(0,.22,.66), 29)
-		if i == correct_star:
-			var glint := prop("tree_star", at + Vector3(.55,.11,.48), .14)
-			glint.rotation.z = .35
-	updated.emit("Look under the objects in this room.", 0, 0)
+	var searched_all := searched.size() == NIGHT.STAR_SPOT_COUNT
+	updated.emit("You already checked all three hiding spots here." if searched_all else "Look under the objects in this room.",
+		searched.size(), NIGHT.STAR_SPOT_COUNT)
 
 
 func search_star(point: Vector2) -> void:
+	if is_instance_valid(revealed_star):
+		return
 	var h: Variant = project_mouse(point, .33)
 	if h == null or absf(h.z) > .83:
 		return
-	var i := clampi(roundi((h.x + 2.55)/2.53), 0, 2)
-	if absf(h.x-(-2.55+2.53*i)) > .80:
+	var i := clampi(roundi((h.x + 2.55)/2.53), 0, search_models.size() - 1)
+	if absf(h.x-(-2.55+2.53*i)) > .80 or star_search.has(i):
 		return
 	var object := search_models[i]
-	if is_instance_valid(object):
-		object.rotation.x = .32
-		var peek := object.create_tween()
-		peek.tween_property(object,"position:y",.49,.16)
-		peek.tween_property(object,"position:y",.18,.19)
+	sounds.hit("thud")
+	var raised := object.position + Vector3(0,.35,-.32)
+	var peek := object.create_tween().set_trans(Tween.TRANS_SINE)
+	peek.tween_property(object,"position",raised,.20)
+	peek.parallel().tween_property(object,"rotation:x",.32,.20)
 	if i == correct_star:
+		revealed_star = prop("tree_star", object.position + Vector3(0,.11,.05), .37)
+		revealed_star.rotation.y = -.28
+		revealed_star.hide()
+		peek.tween_callback(func():
+			revealed_star.show()
+			sounds.hit("star_shimmer"))
+		peek.tween_property(revealed_star,"position",Vector3(0,1.15,-1.05),.52).set_ease(Tween.EASE_OUT)
+		peek.parallel().tween_property(revealed_star,"scale",Vector3.ONE*.90,.52)
+		peek.parallel().tween_property(revealed_star,"rotation",Vector3(.28,.12,-.12),.52)
 		found_star.emit()
-	elif not star_search.has(i):
+	else:
+		peek.tween_property(object,"position",object.position,.24)
 		star_search[i] = true
 		committed.emit()
 		var message := "No star in this room." if star_search.size() == NIGHT.STAR_SPOT_COUNT else "Nothing under that one."

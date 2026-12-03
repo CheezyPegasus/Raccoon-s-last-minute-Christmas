@@ -6,6 +6,10 @@ const Visitor = preload("res://game/library_visitor.gd")
 const RaccoonPlayer = preload("res://game/raccoon_player.gd")
 const Jobs = preload("res://game/jobs.gd")
 const Washing = preload("res://game/washing.gd")
+const Bauble = preload("res://game/bauble.gd")
+const TreeStar = preload("res://game/tree_star.gd")
+const FestiveFrame = preload("res://game/festive_frame.gd")
+const LightsOut = preload("res://game/lights_out.gd")
 const SET = preload("res://assets/library.glb")
 const PROPS = preload("res://assets/props.glb")
 const FONT = preload("res://assets/alegreya.ttf")
@@ -34,13 +38,17 @@ const CARGO := {
 	"lining":["scrap_blue",.63], "blanket":["blanket",.39], "postcard":["mail_envelope",.45],
 	"sort_mail":["mail_rose",.45], "parcel":["closed_parcel",.37], "mittens":["mitten_berry",.55],
 	"winter_bag":["satchel",.36], "lantern":["lantern",.47], "paws":["sanitizer",.45],
-	"printout":["paper",.50], "star":["tree_star",.49],
+	"printout":["paper",.50],
 }
 const CART_PARK_LINE := .74
 const HALL_LANE := 1.23
 const VISITOR_ARRIVAL_TIME := .76
+const SCUTTLE_TIME := .55
+const SCUTTLE_SPEED := 8.5
 const LIBRARIAN_SEAT := Vector3(FRONT_DESK_X + 1.27, .025, -3.76)
 const LIBRARIAN_DESK := Vector3(FRONT_DESK_X + 1.33, .025, -3.37)
+const RECEPTION_RUG := Rect2(FRONT_DESK_X - 1.67,-3.52,3.34,1.52)
+const RECEPTION_RISE := .062
 
 var player: RaccoonPlayer
 var cart: Node3D
@@ -50,6 +58,7 @@ var cargo: Node3D
 var towing_grip: Node3D
 var packed_nodes: Dictionary[String, Node3D] = {}
 var camera: Camera3D
+var lights_out: LightsOut
 var bench: Node3D
 var props: Node3D
 var points := {}
@@ -62,6 +71,7 @@ const DESK_WIDTHS := [2.06,2.32,2.48,2.62,2.14,2.58,2.50,2.24]
 const DESK_DEPTHS := [1.22,1.26,1.25,1.16,1.31,1.37,1.30,1.22]
 var furniture: Array[Rect2] = []
 var room_walls: Dictionary[String, Array] = {}
+var room_door_glass: Dictionary[String, Dictionary] = {}
 var room_roofs: Dictionary[String, Node3D] = {}
 var room_doors: Dictionary[String, Node3D] = {}
 var solid_rooms: Dictionary[String, bool] = {}
@@ -80,7 +90,10 @@ var scene := ""
 var cinema := ""
 var cinema_time := 0.0
 var cinema_room := ""
+var visit_room := ""
+var visit_until := 0.0
 var task_end_delay := 0.0
+var step_remaining := .24
 var task_reaction := ""
 var task_reaction_time := 0.0
 var scene_line := ""
@@ -95,7 +108,9 @@ var printer_rng := RandomNumberGenerator.new()
 var server := ""
 var requested_seed := -1
 var loading := false
-var stand := Vector3.ZERO
+var scuttle_route := PackedVector3Array()
+var scuttle_speed := 0.0
+var overtime := 0.0
 var star_searched: Dictionary = {}
 var displayed_second := -1
 var camera_look := MAIN_LOOK
@@ -110,7 +125,11 @@ var cover: Control
 var cover_panel: PanelContainer
 var cover_card: VBoxContainer
 var ending_art: TextureRect
-var ending_star: Node2D
+var ending_art_frame: FestiveFrame
+var ending_card_frame: FestiveFrame
+var ending_star: TextureRect
+var eviction_panel: PanelContainer
+var eviction_label: Label
 var desk: Control
 var desk_content: VBoxContainer
 var task_status: Label
@@ -189,13 +208,19 @@ func build_world() -> void:
 				add_obstacle(Vector2(center.x+side*2.76,-6.89),Vector2(.78,.60))
 		var walls: Array = []
 		for wall: MeshInstance3D in library.get_node("Walls_" + id).get_children():
-			var clear_wall := wall.get_active_material(0).duplicate() as StandardMaterial3D
-			clear_wall.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			clear_wall.albedo_color.a = .17
-			walls.append([wall, clear_wall])
+			walls.append([wall, translucent_wall(wall, .17), false])
+		var hall_wall := library.get_node_or_null("HallWall_" + id)
+		if hall_wall != null:
+			for wall: MeshInstance3D in hall_wall.get_children():
+				walls.append([wall, translucent_wall(wall, .26), true])
 		room_walls[id] = walls
 		room_roofs[id] = library.get_node("Roof_" + id)
 		room_doors[id] = library.get_node("Door_" + id)
+		if hall_wall != null:
+			var glass_surfaces := {}
+			for door: MeshInstance3D in room_doors[id].get_children():
+				glass_surfaces[door] = translucent_wall(door, .31)
+			room_door_glass[id] = glass_surfaces
 		var pane := MeshInstance3D.new()
 		var glass := PlaneMesh.new()
 		glass.size = Vector2(6.90,5.38)
@@ -204,7 +229,7 @@ func build_world() -> void:
 		pane.position = Vector3(points[id].x,2.325,signf(points[id].z)*4.74)
 		pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		room_roofs[id].add_child(pane)
-	add_obstacle(Vector2(FRONT_DESK_X-.48,-4.78),Vector2(2.60,1.40))
+	add_obstacle(Vector2(FRONT_DESK_X-.48,-4.63),Vector2(2.60,1.70))
 	add_obstacle(Vector2(FRONT_DESK_X+1.27,-3.95),Vector2(.70,.74))
 	add_obstacle(Vector2(FRONT_DESK_X,5.30),Vector2(2.85,.79))
 	add_obstacle(Vector2(SERV_X+.37,-4.70),Vector2(2.45,1.35))
@@ -236,6 +261,9 @@ func build_world() -> void:
 	fill.light_color = Color("#c4dce9")
 	fill.light_energy = .23
 	add_child(fill)
+	lights_out = LightsOut.new()
+	add_child(lights_out)
+	lights_out.setup(sky.environment, sun, fill)
 	var plane := MeshInstance3D.new()
 	var ground := PlaneMesh.new()
 	ground.size = Vector2(160,90)
@@ -292,23 +320,39 @@ func build_world() -> void:
 	librarian.assign_character(Visitor.LIBRARIAN)
 	librarian.position = LIBRARIAN_SEAT
 	librarian.set_pose("seated", Vector3(-1, 0, 0))
-	stand = player.position
 	refresh_room_privacy()
+
+
+func translucent_wall(mesh: MeshInstance3D, opacity: float) -> StandardMaterial3D:
+	var material := mesh.get_active_material(0).duplicate() as StandardMaterial3D
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color.a = opacity
+	return material
 
 
 func refresh_room_privacy() -> void:
 	var inside := zone(player.position)
 	for id: String in room_walls:
-		var occupied: bool = game != null and not game.open_rooms[id]
+		var occupied: bool = game != null and game.room_occupied(id)
 		var cutaway := id == cinema_room and not cinema.is_empty()
 		var entering := guests.has(id) and float(guests[id].elapsed) < VISITOR_ARRIVAL_TIME
 		var solid := not cutaway and (inside == id or occupied)
 		room_roofs[id].visible = occupied and inside != id and not cutaway
 		room_doors[id].visible = occupied and inside != id and not cutaway and not entering
 		solid_rooms[id] = solid
+		var facade_cutaway: bool = room_door_glass.has(id) and inside != id and (
+			player.position.z > .68 and player.position.z < 2.40 and
+			absf(player.position.x - points[id].x) < 4.10)
+		if room_door_glass.has(id):
+			for door: MeshInstance3D in room_door_glass[id]:
+				door.material_override = room_door_glass[id][door] if facade_cutaway else null
+				door.cast_shadow = (GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if facade_cutaway
+					else GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
 		for entry: Array in room_walls[id]:
 			var wall: MeshInstance3D = entry[0]
-			var opaque := solid and not wall_blocks_eviction(wall)
+			var opaque: bool = solid and not (entry[2] and facade_cutaway) and not wall_blocks_eviction(wall)
+			# The opening camera is a cutaway; show translucent room walls from gameplay onward.
+			wall.visible = started or opaque
 			var material: Material = null if opaque else entry[1]
 			if wall.material_override == material:
 				continue
@@ -582,24 +626,65 @@ func build_ui() -> void:
 	cover.add_child(ending_art)
 	ending_star = make_ending_star()
 	ending_art.add_child(ending_star)
+	ending_art_frame = FestiveFrame.new()
+	ending_art.add_child(ending_art_frame)
+	ending_art_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	eviction_panel = panel(Color("#f7e5c4"),Color("#b88f64"),11,15)
+	eviction_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	eviction_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	eviction_label = label("",21,DISPLAY,Color("#30221c"))
+	eviction_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	eviction_panel.add_child(eviction_label)
+	cover.add_child(eviction_panel)
 	cover_panel = panel(Color("#193431"),Color("#9f9973"),19,24)
 	cover.add_child(cover_panel)
 	cover_card = vbox(cover_panel,10)
+	ending_card_frame = FestiveFrame.new()
+	cover.add_child(ending_card_frame)
+	ending_card_frame.hide()
+	cover_panel.resized.connect(func(): layout_ending.call_deferred())
 	layout_ui()
 
 
-func make_ending_star() -> Node2D:
-	var topper := Node2D.new()
-	for i in range(5):
-		var angle := -PI*.5 + TAU*i/5.0
-		var tip := Vector2.from_angle(angle)*21.0
-		for side in [-1.0,1.0]:
-			var facet := Polygon2D.new()
-			var notch := Vector2.from_angle(angle+side*PI/5.0)*8.8
-			facet.polygon = PackedVector2Array([Vector2(0,1.2),tip,notch])
-			facet.color = Color("#ffde86") if side < 0 else Color("#bd772e")
-			facet.antialiased = true
-			topper.add_child(facet)
+func make_ending_star() -> TextureRect:
+	var topper := TextureRect.new()
+	topper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	topper.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	var view := SubViewport.new()
+	view.size = Vector2i(192,192)
+	view.transparent_bg = true
+	view.own_world_3d = true
+	view.msaa_3d = Viewport.MSAA_4X
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	topper.add_child(view)
+	topper.texture = view.get_texture()
+	var display_camera := Camera3D.new()
+	display_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	display_camera.size = 1.05
+	display_camera.position = Vector3(0,0,2)
+	view.add_child(display_camera)
+	display_camera.make_current()
+	var ornament := TreeStar.new()
+	ornament.rotation_degrees = Vector3(83,-3,7)
+	view.add_child(ornament)
+	var studio := WorldEnvironment.new()
+	studio.environment = Environment.new()
+	studio.environment.sky = Sky.new()
+	studio.environment.sky.sky_material = ProceduralSkyMaterial.new()
+	studio.environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	studio.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	studio.environment.ambient_light_color = Color("#ffe6bc")
+	studio.environment.ambient_light_energy = .5
+	view.add_child(studio)
+	for angle: Vector3 in [Vector3(-27,-35,0),Vector3(39,44,0)]:
+		var light := DirectionalLight3D.new()
+		light.rotation_degrees = angle
+		light.light_energy = 1.35 if angle.x < 0 else .55
+		light.light_color = Color("#fff2d8")
+		view.add_child(light)
+	topper.visibility_changed.connect(func():
+		if topper.is_visible_in_tree():
+			view.render_target_update_mode = SubViewport.UPDATE_ONCE)
 	return topper
 
 
@@ -619,14 +704,29 @@ func layout_ui() -> void:
 	task_help.position = Vector2(40,bounds.y-131)
 	task_help.size.x = bounds.x-80
 	var finale := ending_art.visible and ending_art.texture != null
-	cover_panel.position = Vector2(40, bounds.y*.5-156) if finale else Vector2(70,158)
 	cover_panel.custom_minimum_size.x = 338 if finale else 420
 	cover_panel.reset_size()
-	var art_width := minf(bounds.x-440,(bounds.y-100)*1.5)
+	if finale:
+		layout_ending()
+	else:
+		cover_panel.position = Vector2(70,158)
+
+
+func layout_ending() -> void:
+	if not ending_art.visible or ending_art.texture == null:
+		return
+	var bounds := ui.size
+	var card_left := 40.0
+	var gap := 22.0
+	var room_for_art := bounds.x - 2.0*card_left - cover_panel.size.x - gap
+	var art_width := minf(room_for_art,(bounds.y-100)*1.5)
 	ending_art.size = Vector2(art_width,art_width/1.5)
-	ending_art.position = Vector2(bounds.x-art_width-40,(bounds.y-ending_art.size.y)/2)
-	ending_star.position = ending_art.size*Vector2(.903,.056)
-	ending_star.scale = Vector2.ONE*(art_width/768.0)
+	ending_art.position = Vector2(bounds.x-art_width-card_left,(bounds.y-ending_art.size.y)/2)
+	cover_panel.position = Vector2(card_left,ending_art.get_rect().get_center().y-cover_panel.size.y*.5)
+	ending_card_frame.position = cover_panel.position
+	ending_card_frame.size = cover_panel.size
+	ending_star.size = Vector2.ONE * (art_width * .083)
+	ending_star.position = ending_art.size*Vector2(.903,.055) - ending_star.size*.5
 
 
 func clear_children(node: Node) -> void:
@@ -640,15 +740,28 @@ func show_cover(ending := "") -> void:
 	cover.color = Color("#193431") if not ending.is_empty() else Color(.06,.11,.10,.38)
 	ending_art.texture = null if ending.is_empty() else load("res://assets/endings/%s.webp" % ending)
 	ending_art.visible = not ending.is_empty()
+	ending_card_frame.visible = not ending.is_empty()
+	var card_style := style(Color("#193431"),Color("#9f9973"),19,24)
+	if ending_card_frame.visible:
+		card_style = style(Color.TRANSPARENT,Color.TRANSPARENT,19,27)
+		card_style.content_margin_top = 28
+		card_style.content_margin_bottom = 28
+	cover_panel.add_theme_stylebox_override("panel",card_style)
 	ending_star.visible = ending == "full" and game.has_star
+	eviction_panel.visible = not ending.is_empty()
 	header.hide()
 	room_bar.hide()
 	star_status.hide()
 	toast.hide()
 	banner.hide()
 	pop.hide()
+	if eviction_panel.get_parent() == cover_card:
+		eviction_panel.reparent(cover,false)
 	clear_children(cover_card)
-	cover_card.add_child(label("EVICTED RACCOON II",19,BOLD,GOLD))
+	var series_title := label("EVICTED RACCOON II",19,BOLD,GOLD)
+	if not ending.is_empty():
+		series_title.text = "Evicted Raccoon II —\nRaccoon's last-minute Christmas"
+	cover_card.add_child(series_title)
 	var title := "Raccoon's\nLast-Minute\nChristmas"
 	var detail := "Winter break starts tonight.\nEverything under the study table\nhas to fit on one library cart."
 	var expression := "idle"
@@ -671,7 +784,19 @@ func show_cover(ending := "") -> void:
 	else:
 		cover_card.add_child(label("%d of %d room objectives completed" % [game.room_count(),Night.ROOMS.size()],18,BOLD,MUTED))
 		if game.has_star:
-			cover_card.add_child(label("★  Christmas star found",18,BOLD,GOLD))
+			var star_line := "★  The star covered the last room" if ending == "full" and game.room_count() < Night.ROOMS.size() else "★  Christmas star found"
+			cover_card.add_child(label(star_line,18,BOLD,GOLD))
+		eviction_label.text = "Evictions  ·  %d" % game.evictions
+		eviction_panel.reparent(cover_card,false)
+		if ending == "full":
+			var elapsed := elapsed_seconds()
+			var time_panel := panel(Color("#f7e5c4"),Color("#b88f64"),11,15)
+			time_panel.name = "ElapsedTime"
+			time_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			time_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			time_panel.add_child(label("Time elapsed  ·  %d:%02d" % [floori(elapsed / 60.0), elapsed % 60],
+				21, DISPLAY, Color("#30221c")))
+			cover_card.add_child(time_panel)
 	var resume_button: Button
 	if ending.is_empty() and not read_checkpoint().is_empty():
 		resume_button = button("Continue the night  →",start_game.bind(true),true)
@@ -712,15 +837,21 @@ func start_game(resume := false) -> void:
 		game.restore(saved.night)
 		star_searched = saved.star_searched
 		printer_rng.state = saved.printer_state
+	bench.sounds.stop_feedback()
+	bench.sounds.update_printer("",0.0)
+	step_remaining = .24
 	started = true
 	ended = false
 	closing = false
+	overtime = float(saved.get("overtime", 0.0))
 	loading = false
 	route.clear()
 	destination = ""
 	room = ""
 	station = ""
 	cinema = ""
+	visit_room = ""
+	visit_until = 0.0
 	active_task = ""
 	scene = ""
 	desk.hide()
@@ -753,7 +884,7 @@ func start_game(resume := false) -> void:
 	for guest: Visitor in room_visitors.values():
 		guest.hide()
 	for id: String in room_visitors:
-		if not game.open_rooms[id]:
+		if game.room_occupied(id):
 			room_visitors[id].assign_character(draw_student())
 			seat_student(id)
 	librarian.position = LIBRARIAN_SEAT
@@ -779,18 +910,18 @@ func refresh_hud() -> void:
 	var left := maxi(0,ceili(float(game.rules.duration)-game.clock))
 	clock_label.text = "%d:%02d" % [floori(left/60.0),left%60]
 	goal_label.text = "%d of %d rooms packed" % [game.room_count(),Night.ROOMS.size()]
-	star_status.text = "★  Christmas star found" if game.has_star else ""
+	star_status.text = "★  Christmas star · Counts as one room" if game.has_star else ""
 	for row: Array in Night.ROOMS:
 		var id: String = row[0]
-		var is_open: bool = game.open_rooms[id]
+		var occupied: bool = game.room_occupied(id)
 		var done: int = game.room_progress(id)
 		var marker: MeshInstance3D = room_marks[id]
-		marker.material_override = mark_open if is_open else mark_busy
-		var state := "Packed" if done == row[3].size() else ("Open" if is_open else "Occupied")
+		marker.material_override = mark_busy if occupied else mark_open
+		var state := "Packed" if done == row[3].size() else ("Occupied" if occupied else "Open")
 		var card: Button = room_buttons[id]
 		card.text = "%s   %s  ·  %d/%d" % [id,state,done,row[3].size()]
 		card.tooltip_text = "%s — %s" % [row[1],row[2]]
-		card.disabled = closing
+		card.disabled = closing or (state == "Packed" and not game.can_visit_station(id))
 	reception_button.text = "Paws clean ✓" if game.finished.has("paws") else "Front desk"
 	reception_button.disabled = closing
 	printer_button.text = {"waiting":"Printer · locked","printing":"Printing…","jam":"Printer jam","output":"Pages ready",
@@ -830,7 +961,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if bench.craft != null and bench.craft.down and (
 			event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed):
-		bench.craft.event(Vector2.ZERO,false,false)
+		if bench.craft.bauble != null:
+			bench.input_at(event)
+		else:
+			bench.craft.event(Vector2.ZERO,false,false)
 		get_viewport().set_input_as_handled()
 		return
 	if bench.folding == null:
@@ -898,14 +1032,17 @@ func head_to(id: String) -> void:
 	if id == "P" and not game.sheet.has("sent"):
 		show_notice("Finish and send the homework in Room D to unlock the printer.")
 		return
-	if game.open_rooms.has(id) and not game.open_rooms[id]:
-		show_notice("%s is occupied." % Night.ROOMS[id.unicode_at(0)-65][1])
+	if game.open_rooms.has(id) and not game.can_visit_station(id):
+		var title: String = Night.ROOMS[id.unicode_at(0)-65][1]
+		show_notice("%s is occupied." % title if game.room_occupied(id) else "%s is already packed." % title)
 		return
 	if not station.is_empty():
 		close_station()
 	route.clear()
 	destination = id
 	var target: Vector3 = points[id]
+	if game.open_rooms.has(id) and game.room_complete(id):
+		target.z = signf(target.z)*.88
 	var from := zone(player.position)
 	if from != id and not from.is_empty():
 		append_room_exit(from)
@@ -944,13 +1081,13 @@ func walkable(at: Vector3, before: Vector3) -> bool:
 			if id in SERVICES and offset < 1.01:
 				return id != "P" or game.sheet.has("sent")
 			if offset < .67:
-				return game.open_rooms[id] or from == id or depth < absf(before.z)
+				return game.can_enter(id) or depth < absf(before.z) or (from == id and not game.room_complete(id))
 		return false
 	if depth >= 2.42 and into.is_empty():
 		return false
 	if not from.is_empty() and not into.is_empty() and from != into:
 		return false
-	if from.is_empty() and game.open_rooms.has(into) and not game.open_rooms[into]:
+	if from.is_empty() and game.open_rooms.has(into) and not game.can_enter(into):
 		return false
 	if game.open_rooms.has(into) and absf(at.x-points[into].x) > 3.13:
 		return false
@@ -979,7 +1116,7 @@ func walking(delta: float) -> void:
 		destination = ""
 		player.position = collision_step(before,Vector3(input.x,0,input.y)*WALK_SPEED*delta)
 	elif not route.is_empty():
-		if game.open_rooms.has(destination) and not game.open_rooms[destination]:
+		if game.open_rooms.has(destination) and not game.can_visit_station(destination):
 			var blocked := destination
 			destination = ""
 			exit_walk(blocked)
@@ -998,7 +1135,7 @@ func walking(delta: float) -> void:
 		if route.is_empty() and not destination.is_empty():
 			var id := destination
 			destination = ""
-			if not game.open_rooms.has(id) or game.open_rooms[id]:
+			if not game.open_rooms.has(id) or game.can_visit_station(id):
 				open_station(id)
 			else:
 				show_notice("Someone got to that room first.")
@@ -1006,7 +1143,17 @@ func walking(delta: float) -> void:
 	var move: Vector3 = player.position-before
 	if move.length_squared() > .00001:
 		room = zone(player.position)
-		player.pose(move,move.length(),delta)
+		if absf(player.position.z) < HALL_LANE:
+			visit_room = ""
+		elif game.open_rooms.has(room) and room != visit_room and game.can_enter(room):
+			visit_room = room
+			visit_until = game.clock + game.visit_window(room)
+		var distance := move.length()
+		player.pose(move,distance,delta)
+		step_remaining -= distance
+		if step_remaining <= 0.0:
+			bench.sounds.hit("paw_step")
+			step_remaining += .83
 		update_cart(move)
 	else:
 		player.pose(Vector3.ZERO,0,delta,task_reaction if task_reaction_time > 0 else "")
@@ -1033,13 +1180,10 @@ func update_cart(motion: Vector3) -> void:
 
 
 func refresh_cargo() -> void:
-	var acquired: Array = game.finished.keys()
-	if game.has_star:
-		acquired.append("star")
-	for id: String in acquired:
+	for id: String in game.finished:
 		if packed_nodes.has(id) or not CARGO.has(id):
 			continue
-		var index := packed_nodes.size()
+		var index := packed_nodes.size() - int(packed_nodes.has("star"))
 		var shelf: float = [1.065,.675,.275][mini(floori(index/7.0),2)]
 		var slot := index%7
 		var place := Vector3(-.191 if slot%2 == 0 else .185,shelf,-.452+.284*floorf(slot/2.0))
@@ -1048,6 +1192,14 @@ func refresh_cargo() -> void:
 		packed.rotation.y = -.13 if slot%2 == 0 else .19
 		packed_nodes[id] = packed
 		match id:
+			"ornament":
+				var bauble := Bauble.new()
+				packed.add_child(bauble)
+				var stripes := int(game.progress.get(id, {}).get("stripe_count", 3))
+				bauble.build(game.run_seed, stripes)
+				bauble.paint_to(float(stripes))
+				bauble.position = Vector3(.21,.02,.28)
+				bauble.scale = Vector3.ONE*.45
 			"snacks":
 				var snacks: Array = Jobs.stages(id,game.run_seed)[0].slots
 				for i in range(snacks.size()):
@@ -1059,6 +1211,10 @@ func refresh_cargo() -> void:
 				bench.prop("mail_gold",Vector3(-.11,.12,.09),.84,packed)
 			"gifts":
 				bench.prop("gift",Vector3(-.25,.47,.12),.58,packed)
+	if game.has_star and active_task != "star" and not packed_nodes.has("star"):
+		var topper: Node3D = bench.prop("tree_star",Vector3(.185,1.065,.40),.34,cargo)
+		topper.rotation.y = .26
+		packed_nodes["star"] = topper
 
 
 func append_room_exit(id: String) -> void:
@@ -1091,16 +1247,10 @@ func exit_walk(id: String) -> void:
 	route.append(Vector3(target.x,.025,0))
 
 
-func player_at_room_front() -> bool:
-	if not started or ended:
-		return false
-	var depth := absf(player.position.z)
-	if depth < .61 or depth >= 2.04:
-		return false
-	for center_x: float in ROOM_X:
-		if absf(player.position.x-center_x) < 3.64:
-			return true
-	return false
+func set_reception_footing(actor: Node3D) -> void:
+	var at := Vector2(actor.position.x,actor.position.z)
+	var nearest := at.clamp(RECEPTION_RUG.position,RECEPTION_RUG.end)
+	actor.visual.position.y = RECEPTION_RISE * (1.0-smoothstep(.10,.29,at.distance_to(nearest)))
 
 
 func refresh_camera(delta: float) -> void:
@@ -1152,9 +1302,14 @@ func refresh_camera(delta: float) -> void:
 	camera.size = camera_zoom
 	camera.position = camera_look+camera_offset
 	camera.look_at(camera_look,Vector3.UP)
-	player.set_foreground(not cinema.is_empty() or player_at_room_front())
-	if is_instance_valid(speaker):
-		speaker.set_foreground(not cinema.is_empty())
+	refresh_lighting()
+	var in_front_of_desk := player.position.z > -3.48 and player.position.z < -2.05 and (
+		absf(player.position.x - FRONT_DESK_X + .22) < 2.0)
+	set_reception_footing(player)
+	set_reception_footing(librarian)
+	var staged := (not cinema.is_empty() and cinema != "scuttle") or in_front_of_desk
+	player.set_foreground(staged)
+	player.align_sprite(camera, started and not ended and not staged and not bench.visible)
 	if pop.visible and is_instance_valid(speaker):
 		var head := speaker.position + camera.global_basis.y * Visitor.STANDING_HEIGHT*.94
 		var on_screen := camera.unproject_position(head)
@@ -1169,9 +1324,21 @@ func refresh_camera(delta: float) -> void:
 			clampf(on_screen.y-y,15.0,pop.size.y-15.0))
 
 
+func refresh_lighting() -> void:
+	var playing := started and not ended
+	var seconds_left := float(game.rules.duration) - float(game.clock) if playing else INF
+	var focus := player.global_position + player.global_basis.z * .48
+	if bench.visible:
+		focus = bench.global_position + Vector3.UP * .24
+	lights_out.update_for_time(seconds_left, playing, focus, bench.visible)
+
+
 func open_station(id: String) -> void:
 	station = id
 	room = id
+	if game.open_rooms.has(id) and game.can_enter(id) and visit_room != id:
+		visit_room = id
+		visit_until = game.clock + game.visit_window(id)
 	route.clear()
 	if id == "P":
 		draw_printer()
@@ -1206,9 +1373,7 @@ func draw_desk() -> void:
 		item.disabled = done
 		desk_content.add_child(item)
 	if not game.has_star:
-		var search := button("Look for the Christmas star",func(): open_task("star"))
-		search.disabled = star_searched.get(station,{}).size() == Night.STAR_SPOT_COUNT
-		desk_content.add_child(search)
+		desk_content.add_child(button("Look for the Christmas star",func(): open_task("star")))
 	desk_content.add_child(button("←  Hallway",back_out))
 
 
@@ -1277,6 +1442,8 @@ func bench_complete() -> void:
 		return
 	var id := active_task
 	var draft: Dictionary = game.state(id)
+	if id == "ornament" and draft.placed.get("craft", {}).has("stripe_count"):
+		draft.stripe_count = draft.placed.craft.stripe_count
 	draft.step += 1
 	draft.placed = {}
 	if id != "paws" and draft.step < Jobs.stages(id,game.run_seed).size():
@@ -1288,9 +1455,11 @@ func bench_complete() -> void:
 		game.printer_at = game.clock + 1.1
 	elif id == "pages":
 		game.printer = "done"
-		game.finished["printout"] = true
+		game.mark_finished("printout")
 	else:
-		game.finished[id] = true
+		game.mark_finished(id,station)
+	if id in ["paws","pages"] or (game.open_rooms.has(station) and game.room_complete(station)):
+		bench.sounds.feedback("packed")
 	fold_controls.hide()
 	refresh_cargo()
 	save_checkpoint()
@@ -1306,12 +1475,10 @@ func finish_star() -> void:
 	if game.has_star:
 		return
 	game.has_star = true
-	refresh_cargo()
 	save_checkpoint()
-	bench.prop("tree_star",Vector3(0,.22,-.33),1.34)
 	task_detail.text = "You found the Christmas star."
-	task_progress.text = "It’ll go on the tree when you get home."
-	task_end_delay = .64
+	task_progress.text = "It counts as one room and goes on the tree when you get home."
+	task_end_delay = 1.35
 	task_reaction = "delighted"
 	task_reaction_time = 1.55
 	show_task_raccoon()
@@ -1328,6 +1495,7 @@ func return_desk() -> void:
 	active_task = ""
 	scene = ""
 	task_end_delay = 0
+	refresh_cargo()
 	save_checkpoint()
 	if station == "P":
 		draw_printer()
@@ -1365,6 +1533,7 @@ func close_station() -> void:
 	active_task = ""
 	scene = ""
 	task_end_delay = 0
+	refresh_cargo()
 	if camera_look.x > 25:
 		refresh_camera(1)
 
@@ -1372,7 +1541,9 @@ func close_station() -> void:
 func draw_exit() -> void:
 	start_card("FRONT EXIT","Ready to head home?")
 	var ending: String = game.ending()
-	var message := "Finish all eight rooms, collect the\nprintout and clean your paws." if ending.is_empty() else "Everything fits on one cart."
+	var message := "Pack eight rooms, or seven and the star.\nCollect the printout and clean your paws."
+	if not ending.is_empty():
+		message = "The star covers the last room.\nYour cart is ready." if game.room_count() < Night.ROOMS.size() else "Everything fits on one cart."
 	if closing and ending.is_empty():
 		message = "Your printout is at the printer.\nPick it up and come right back."
 	desk_content.add_child(label(message,20,FONT,INK))
@@ -1401,6 +1572,7 @@ func draw_worksheet() -> void:
 		var plot: Control = preload("res://game/worksheet_graph.gd").new()
 		plot.points = game.sheet.graph
 		plot.selected.connect(func(x: int,y: int):
+			bench.sounds.hit("pencil")
 			game.sheet.graph[x] = y
 			game.sheet.checked.erase(1)
 			save_checkpoint()
@@ -1449,6 +1621,7 @@ func worksheet_entry(part: int, cell: int) -> LineEdit:
 	input.add_theme_color_override("font_color",INK)
 	input.add_theme_stylebox_override("normal",style(Color("#fff8ec"),Color("#a58d66"),5,6))
 	input.text_changed.connect(func(value):
+		bench.sounds.hit("pencil")
 		game.sheet.entries[key] = value
 		game.sheet.checked.erase(part)
 		save_checkpoint())
@@ -1524,7 +1697,8 @@ func send_sheet() -> void:
 		worksheet_feedback.text = "Check each part before sending."
 		return
 	game.sheet["sent"] = true
-	game.finished["homework"] = true
+	game.mark_finished("homework",station)
+	bench.sounds.feedback("packed")
 	game.printer = "printing"
 	game.printer_at = game.clock + printer_rng.randf_range(1.9,3.1)
 	refresh_cargo()
@@ -1609,7 +1783,8 @@ func student_seat(id: String) -> Vector3:
 
 func seat_student(id: String) -> void:
 	var guest: Visitor = room_visitors[id]
-	guest.visible = not game.open_rooms[id]
+	guest.set_foreground(false)
+	guest.visible = game.room_occupied(id)
 	if guest.visible:
 		guest.position = student_seat(id)
 		guest.set_pose("seated", Vector3(-1, 0, 0))
@@ -1622,6 +1797,7 @@ func begin_arrival(id: String) -> void:
 	var place: Vector3 = points[id]
 	var direction := signf(place.z)
 	var interrupts := zone(player.position) == id and cinema.is_empty()
+	guest.set_foreground(interrupts)
 	var standing_side := -1.0 if interrupts and player.position.x > place.x+.32 else 1.0
 	var first := Vector3(place.x,.02,direction*.79)
 	var last := Vector3(place.x+1.57*standing_side,.02,direction*3.08)
@@ -1640,9 +1816,9 @@ func begin_arrival(id: String) -> void:
 	cinema = "arrival"
 	cinema_time = 0.0
 	scene_line = game.next_line()
+	game.evictions += 1
 	save_checkpoint()
 	speaker = guest
-	stand = player.position
 	header.hide()
 	room_bar.hide()
 	toast.hide()
@@ -1653,7 +1829,7 @@ func visit_tick(delta: float) -> void:
 	for id: String in room_visitors:
 		var visitor: Visitor = room_visitors[id]
 		var in_cutscene := id == cinema_room and not cinema.is_empty()
-		if game.open_rooms[id] and not in_cutscene:
+		if not game.room_occupied(id) and not in_cutscene:
 			visitor.hide()
 			guests.erase(id)
 			continue
@@ -1689,13 +1865,61 @@ func visit_tick(delta: float) -> void:
 		librarian.set_pose("seated", Vector3(-1, 0, 0))
 
 
+func make_scuttle_route(room_id: String, start: Vector3) -> PackedVector3Array:
+	var place: Vector3 = points[room_id]
+	var direction := signf(place.z)
+	var doorway := Vector3(place.x, .025, direction * 2.53)
+	var hall := Vector3(place.x, .025, direction * .30)
+	if absf(start.z) < absf(doorway.z):
+		return PackedVector3Array([start, Vector3(place.x, .025, start.z), hall])
+
+	# Connect the doorway and furniture corners with clear, room-contained segments.
+	var room_floor := Rect2(place.x - 3.13, minf(doorway.z, direction * 6.36), 6.26, 6.36 - absf(doorway.z))
+	var blockers: Array[AABB] = []
+	var corners: Array[Vector3] = [start, doorway]
+	for obstacle in furniture:
+		if not room_floor.intersects(obstacle):
+			continue
+		blockers.append(AABB(Vector3(obstacle.position.x, 0, obstacle.position.y),
+			Vector3(obstacle.size.x, 1, obstacle.size.y)))
+		var clearance := obstacle.grow(.045)
+		for point: Vector2 in [clearance.position, clearance.end,
+				Vector2(clearance.position.x, clearance.end.y), Vector2(clearance.end.x, clearance.position.y)]:
+			if room_floor.has_point(point):
+				corners.append(Vector3(point.x, .025, point.y))
+
+	var graph := AStar3D.new()
+	for i in range(corners.size()):
+		graph.add_point(i, corners[i])
+		for j in range(i):
+			var blocked := false
+			for box in blockers:
+				if box.intersects_segment(corners[i], corners[j]) != null:
+					blocked = true
+					break
+			if not blocked:
+				graph.connect_points(i,j)
+	var path := graph.get_point_path(0,1)
+	if not path.is_empty():
+		path.append(hall)
+	return path
+
+
+func begin_scuttle() -> void:
+	scuttle_route = make_scuttle_route(cinema_room, player.position)
+	var distance := 0.0
+	for i in range(1, scuttle_route.size()):
+		distance += scuttle_route[i - 1].distance_to(scuttle_route[i])
+	if not scuttle_route.is_empty():
+		scuttle_route.remove_at(0)
+	scuttle_speed = minf(SCUTTLE_SPEED, distance / SCUTTLE_TIME)
+
+
 func eviction_tick(delta: float) -> void:
 	cinema_time += delta
 	var facing: Vector3 = Vector3(.48,0,.87)
 	var motion := Vector3.ZERO
 	var mood := ""
-	var place: Vector3 = points[cinema_room]
-	var door := Vector3(place.x,.025,signf(place.z)*1.02)
 	match cinema:
 		"arrival":
 			facing = speaker.position-player.position
@@ -1714,13 +1938,21 @@ func eviction_tick(delta: float) -> void:
 				pop.hide()
 				cinema = "scuttle"
 				cinema_time = 0
+				begin_scuttle()
 				banner.text = "Evicted!"
+				bench.sounds.feedback("evicted")
 				room = ""
 		"scuttle":
 			var old: Vector3 = player.position
-			var doorway := Vector3(place.x,.025,signf(place.z)*2.53)
-			var progress := minf(cinema_time/.55,1.0)
-			player.position = stand.lerp(doorway,progress*2.0) if progress < .5 else doorway.lerp(door,progress*2.0-1.0)
+			var remaining := scuttle_speed * delta
+			while remaining > 0.0 and not scuttle_route.is_empty():
+				var waypoint := scuttle_route[0]
+				var distance := player.position.distance_to(waypoint)
+				player.position = player.position.move_toward(waypoint, remaining)
+				if distance > remaining:
+					break
+				remaining -= distance
+				scuttle_route.remove_at(0)
 			motion = player.position-old
 			facing = motion
 			mood = "dash"
@@ -1728,14 +1960,14 @@ func eviction_tick(delta: float) -> void:
 			speaker.position = previous.move_toward(student_seat(cinema_room), 3.45 * delta)
 			if not speaker.position.is_equal_approx(previous):
 				speaker.walk(speaker.position - previous)
-			if cinema_time >= .55:
+			if cinema_time >= SCUTTLE_TIME and scuttle_route.is_empty():
 				cinema = "sad"
 				cinema_time = 0
 				seat_student(cinema_room)
 				guests.erase(cinema_room)
 		"sad":
 			mood = "pleading"
-			if cinema_time >= 1.0:
+			if cinema_time >= pleading_duration():
 				cinema = ""
 				cinema_room = ""
 				banner.text = ""
@@ -1747,10 +1979,16 @@ func eviction_tick(delta: float) -> void:
 	player.pose(facing,motion.length(),delta,mood)
 
 
+func pleading_duration() -> float:
+	return maxf(1.0, bench.sounds.eviction_cue_length() - SCUTTLE_TIME + .06)
+
+
 func finish(outcome: String) -> void:
 	if ended:
 		return
 	ended = true
+	if outcome == "closed":
+		game.evictions += 1
 	DirAccess.remove_absolute(checkpoint_path())
 	close_station()
 	route.clear()
@@ -1760,6 +1998,8 @@ func finish(outcome: String) -> void:
 		# Keep the ending pose visible beside the tree.
 		player.position = points["X"] + Vector3(.60, .025, -1.40)
 	show_cover(outcome)
+	bench.sounds.update_printer("",0.0)
+	bench.sounds.feedback("success" if outcome == "full" else "failure")
 	refresh_camera(1)
 
 
@@ -1787,7 +2027,7 @@ func save_checkpoint() -> void:
 	if file == null:
 		return
 	file.store_var({"version":1,"night":game.checkpoint(),"star_searched":star_searched,
-		"printer_state":printer_rng.state,"hall_x":player.position.x})
+		"printer_state":printer_rng.state,"hall_x":player.position.x,"overtime":overtime})
 	file.flush()
 	var written := file.get_error() == OK
 	file.close()
@@ -1795,9 +2035,14 @@ func save_checkpoint() -> void:
 		DirAccess.rename_absolute(path+".tmp",path)
 
 
+func elapsed_seconds() -> int:
+	return floori(float(game.clock) + overtime)
+
+
 func save_result(outcome: String) -> void:
 	var result: Dictionary = {"seed":game.run_seed,"rooms":game.room_count(),
-		"tasks":game.finished.size(),"star":game.has_star,"elapsed":floori(game.clock),"ending":outcome}
+		"tasks":game.finished.size(),"star":game.has_star,"elapsed":elapsed_seconds(),"ending":outcome,
+		"evictions":game.evictions}
 	var path := "user://christmas-runs.json" if current_save.is_empty() else current_save
 	var existing: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else []
 	var history: Array = existing if existing is Array else []
@@ -1816,7 +2061,8 @@ func save_result(outcome: String) -> void:
 	request.request_completed.connect(func(_code, _status, _heads, _body): request.queue_free())
 	var body := {"id":"godot-%d-%d" % [Time.get_unix_time_from_system(),randi()],
 		"seed":game.run_seed,"completed":game.finished.size(),"star":game.has_star,
-		"elapsed":floori(game.clock),"ending":outcome,"edition":"three_routes"}
+		"elapsed":elapsed_seconds(),"ending":outcome,"edition":"room_credit",
+		"rooms":game.room_count(),"clean_paws":game.finished.has("paws"),"printed":game.finished.has("printout")}
 	if request.request(server+"/api/runs",["Content-Type: application/json"],HTTPClient.METHOD_POST,JSON.stringify(body)) != OK:
 		request.queue_free()
 
@@ -1826,11 +2072,14 @@ func _process(delta: float) -> void:
 		return
 	if not closing:
 		var to_close := maxf(0.0,float(game.rules.duration)-game.clock)
-		for id: String in game.bookings(minf(delta,to_close)):
+		var reserved := destination if game.open_rooms.has(destination) else ""
+		var protected_room := reserved if not reserved.is_empty() else visit_room
+		var protected_until := INF if not reserved.is_empty() else visit_until
+		for id: String in game.bookings(minf(delta,to_close),protected_room,protected_until):
 			begin_arrival(id)
 		printer_tick()
 		if game.clock >= float(game.rules.duration) and cinema.is_empty():
-			var awaiting_printout: bool = game.room_count() == Night.ROOMS.size() and (
+			var awaiting_printout: bool = game.room_goal_met() and (
 				game.finished.has("paws") and not game.finished.has("printout"))
 			if game.ending().is_empty() and not awaiting_printout:
 				finish("closed")
@@ -1853,6 +2102,9 @@ func _process(delta: float) -> void:
 				else "Closing time. Take your cart to the front exit.",8)
 			refresh_hud()
 			save_checkpoint()
+	else:
+		overtime += delta
+	bench.sounds.update_printer(game.printer,delta)
 	visit_tick(delta)
 	if not cinema.is_empty():
 		eviction_tick(delta)

@@ -24,6 +24,11 @@ const TASKS = {
 	"winter_bag": "Pack the scarf and beanie", "lantern": "Load and test the lantern"
 }
 const STAR_SPOT_COUNT := 3
+const MAX_OCCUPIED_SECONDS := 40.0
+# Tighter tasks get less spare time. D needs a longer absolute floor for the worksheet.
+const VISIT_SECONDS := {"D":62.0, "E":23.0, "A":26.0, "F":29.0,
+	"H":32.0, "C":36.0, "G":36.0, "B":41.0}
+const PACKED_ARRIVAL_SECONDS := 8.0
 
 var rules: Dictionary
 var dialogue: Array
@@ -33,11 +38,13 @@ var clock := 0.0
 var open_rooms: Dictionary = {}
 var available_at: Dictionary
 var closed_since: Dictionary
+var packed_bookings: Dictionary = {}
 var progress: Dictionary = {}
 var finished: Dictionary = {}
 var star_room: String
 var star_spot: int
 var has_star := false
+var evictions := 0
 var layout_rng := RandomNumberGenerator.new()
 var dialogue_rng := RandomNumberGenerator.new()
 var star_rng := RandomNumberGenerator.new()
@@ -53,44 +60,127 @@ func _init(the_seed: int, bank: Dictionary) -> void:
 	dialogue_rng.seed = the_seed ^ 0x93ab2943
 	star_rng.seed = the_seed ^ 0xb76cde01
 	rules = bank.rules.duplicate()
-	if int(rules.open_min) == 22 and int(rules.open_max) == 39:
-		rules.open_min = 28
+	# Older local servers and checkpoints supplied a wider default booking window.
+	if int(rules.open_max) == 39 and int(rules.open_min) in [22, 28]:
+		rules.open_min = 22
+		rules.open_max = 32
 	dialogue = bank.dialogue
 	worksheet = bank.worksheet if bank.has("worksheet") else bank.worksheets[the_seed % bank.worksheets.size()]
 	star_room = ROOMS[star_rng.randi_range(0, ROOMS.size() - 1)][0]
 	star_spot = star_rng.randi_range(0, STAR_SPOT_COUNT - 1)
 	available_at = {"A": layout_rng.randi_range(int(rules.open_min), int(rules.open_min) + 3),
 		"F": layout_rng.randi_range(int(rules.open_max) - 3, int(rules.open_max))}
-	for room: Array in ROOMS:
-		open_rooms[room[0]] = available_at.has(room[0])
-		closed_since[room[0]] = -layout_rng.randi_range(1, 15)
+	var occupied: Array[String] = []
+	for row: Array in ROOMS:
+		var id: String = row[0]
+		open_rooms[id] = available_at.has(id)
+		closed_since[id] = 0.0
+		if not open_rooms[id]:
+			occupied.append(id)
+	# Start the existing reservations at different ages so their deadlines arrive in waves.
+	for i in range(occupied.size()):
+		var other := layout_rng.randi_range(i, occupied.size() - 1)
+		var id := occupied[other]
+		occupied[other] = occupied[i]
+		occupied[i] = id
+		closed_since[id] = -5.0 * i
 	sheet = {"part": 0, "entries": {}, "graph": {}, "checked": {}}
 
 
-func bookings(delta: float) -> Array[String]:
+func visit_window(room_id: String) -> float:
+	return VISIT_SECONDS[room_id]
+
+
+func bookings(delta: float, protected_room := "", protected_until := 0.0) -> Array[String]:
+	var previous_clock := clock
 	clock += delta
 	var taken: Array[String] = []
 	while true:
+		var candidates := waiting_rooms()
+		if candidates.is_empty():
+			break
+		var oldest: String = candidates[0]
+		for id: String in candidates:
+			if closed_since[id] < closed_since[oldest]:
+				oldest = id
+		var deadline: float = closed_since[oldest] + MAX_OCCUPIED_SECONDS
 		var next := ""
 		var next_at := INF
+		var forced := ""
+		var forced_at := INF
+		var forced_due := INF
 		for id: String in available_at:
-			if float(available_at[id]) <= clock and float(available_at[id]) < next_at:
+			var protection := protected_until if id == protected_room else 0.0
+			var due := maxf(available_at[id], protection)
+			if due < next_at:
 				next = id
-				next_at = float(available_at[id])
-		if next.is_empty():
+				next_at = due
+			# On a missed occupancy deadline, the oldest waiting room gets the next slot.
+			var cutover := maxf(deadline, protection)
+			if cutover < forced_at or (cutover == forced_at and due < forced_due):
+				forced = id
+				forced_at = cutover
+				forced_due = due
+		if forced_at <= next_at:
+			next = forced
+			next_at = forced_at
+			candidates = [oldest]
+		if next.is_empty() or next_at > clock:
 			break
-		var candidates: Array = open_rooms.keys().filter(func(id): return not open_rooms[id])
-		candidates.sort_custom(func(a, b): return closed_since[a] < closed_since[b])
-		var threshold: float = float(closed_since[candidates[0]]) + 7
-		candidates = candidates.filter(func(id): return closed_since[id] <= threshold)
-		var released: String = candidates[layout_rng.randi_range(0, candidates.size() - 1)]
+		next_at = maxf(next_at, previous_clock)
 		open_rooms[next] = false
-		open_rooms[released] = true
 		available_at.erase(next)
-		available_at[released] = next_at + layout_rng.randi_range(int(rules.open_min), int(rules.open_max))
+		release_room(candidates, next_at)
 		closed_since[next] = next_at
 		taken.append(next)
+	advance_packed_bookings(taken)
 	return taken
+
+
+func waiting_rooms() -> Array:
+	return open_rooms.keys().filter(func(id): return not open_rooms[id] and not room_complete(id))
+
+
+func release_room(candidates: Array, at: float) -> void:
+	candidates.sort_custom(func(a, b): return closed_since[a] < closed_since[b])
+	var threshold: float = float(closed_since[candidates[0]]) + 7
+	candidates = candidates.filter(func(id): return closed_since[id] <= threshold)
+	var released: String = candidates[layout_rng.randi_range(0, candidates.size() - 1)]
+	open_rooms[released] = true
+	available_at[released] = at + layout_rng.randi_range(int(rules.open_min), int(rules.open_max))
+
+
+func advance_packed_bookings(arrivals: Array[String]) -> void:
+	for id: String in packed_bookings:
+		var booking: Dictionary = packed_bookings[id]
+		if not booking.occupied and clock >= float(booking.at):
+			booking.occupied = true
+			arrivals.append(id)
+
+
+func reconcile_rooms() -> void:
+	var remaining := ROOMS.size() - room_count()
+	var limit := 2 if remaining > 3 else mini(1, remaining)
+	var open_count := 0
+	for id: String in open_rooms:
+		var complete := room_complete(id)
+		if complete and not packed_bookings.has(id):
+			packed_bookings[id] = {"occupied":false,"at":clock + PACKED_ARRIVAL_SECONDS}
+		if complete or open_count >= limit:
+			if open_rooms[id]:
+				closed_since[id] = clock
+			open_rooms[id] = false
+			available_at.erase(id)
+		open_count += int(open_rooms[id])
+	while open_count < limit:
+		release_room(waiting_rooms(), clock)
+		open_count += 1
+
+
+func mark_finished(task: String, room := "") -> void:
+	finished[task] = true
+	if open_rooms.has(room) and room_complete(room):
+		reconcile_rooms()
 
 
 func next_line() -> String:
@@ -112,8 +202,10 @@ func state(id: String) -> Dictionary:
 func checkpoint() -> Dictionary:
 	return {"seed":run_seed,"rules":rules,"dialogue":dialogue,"worksheet":worksheet,
 		"clock":clock,"open":open_rooms,"availability":available_at,"closed_since":closed_since,
+		"packed_bookings":packed_bookings,
 		"progress":progress,"finished":finished,"sheet":sheet,"printer":printer,
 		"printer_at":printer_at,"star":has_star,"last_line":last_line,
+		"star_room":star_room,"star_spot":star_spot,"evictions":evictions,
 		"layout_state":layout_rng.state,"dialogue_state":dialogue_rng.state}
 
 
@@ -128,9 +220,17 @@ func restore(snapshot: Dictionary) -> void:
 	printer = snapshot.printer
 	printer_at = snapshot.printer_at
 	has_star = snapshot.star
+	star_room = snapshot.get("star_room", star_room)
+	star_spot = snapshot.get("star_spot", star_spot)
+	evictions = snapshot.get("evictions", 0)
 	last_line = snapshot.last_line
 	layout_rng.state = snapshot.layout_state
+	packed_bookings = snapshot.get("packed_bookings",{})
+	for booking: Dictionary in packed_bookings.values():
+		if not booking.occupied:
+			booking.at = minf(booking.at, clock + PACKED_ARRIVAL_SECONDS)
 	dialogue_rng.state = snapshot.dialogue_state
+	reconcile_rooms()
 
 
 func room_progress(id: String) -> int:
@@ -138,15 +238,37 @@ func room_progress(id: String) -> int:
 	return row[3].filter(func(task): return finished.has(task)).size()
 
 
+func room_complete(id: String) -> bool:
+	return finished.has_all(ROOMS[id.unicode_at(0) - 65][3])
+
+
+func room_occupied(id: String) -> bool:
+	if room_complete(id):
+		return packed_bookings.get(id,{}).get("occupied",false)
+	return not open_rooms[id]
+
+
+func can_enter(id: String) -> bool:
+	return not room_complete(id) and not room_occupied(id)
+
+
+func can_visit_station(id: String) -> bool:
+	return can_enter(id) or (room_complete(id) and not has_star)
+
+
 func room_count() -> int:
 	var count := 0
 	for row: Array in ROOMS:
-		if room_progress(row[0]) == row[3].size():
+		if room_complete(row[0]):
 			count += 1
 	return count
 
 
+func room_goal_met() -> bool:
+	return room_count() + int(has_star) >= ROOMS.size()
+
+
 func ending() -> String:
-	if room_count() == ROOMS.size() and finished.has_all(["paws","printout"]):
+	if room_goal_met() and finished.has_all(["paws","printout"]):
 		return "full"
 	return ""

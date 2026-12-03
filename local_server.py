@@ -21,7 +21,7 @@ for asset in (WEB / "art").glob("*"):
     content_type = {".webp": "image/webp", ".woff": "font/woff"}.get(asset.suffix)
     if content_type is not None:
         FILES[f"/art/{asset.name}"] = (f"art/{asset.name}", content_type)
-DEFAULT_RULES = (450, 28, 39, 6, 9, 14)
+DEFAULT_RULES = (445, 22, 32, 6, 9, 14)
 EVICTION_LINES = [
     "Hey, did you reserve this room? We’re up next.",
     "Hi. My study group’s outside. We need the table.",
@@ -112,7 +112,9 @@ def initialize(path):
         if "edition" not in {row["name"] for row in db.execute("PRAGMA table_info(runs)")}:
             db.execute("ALTER TABLE runs ADD COLUMN edition TEXT NOT NULL DEFAULT 'classic'")
         db.execute("INSERT OR IGNORE INTO rules VALUES (1, ?, ?, ?, ?, ?, ?)", DEFAULT_RULES)
-        db.execute("UPDATE rules SET open_min = 28 WHERE id = 1 AND open_min = 22 AND open_max = 39")
+        db.execute("UPDATE rules SET duration = 445, open_min = 22, open_max = 32 WHERE id = 1 "
+                   "AND duration = 450 AND open_min IN (22, 28) AND open_max = 39 "
+                   "AND warning = 6 AND print_min = 9 AND print_max = 14")
         db.executemany("INSERT OR IGNORE INTO eviction_lines VALUES (?, ?)",
                        enumerate(EVICTION_LINES, start=1))
         for index, (slope, intercept, *arrays) in enumerate(WORKSHEETS, start=1):
@@ -146,16 +148,19 @@ def configuration(db, seed):
     }
 
 
-TASK_TOTALS = {"classic": 11, "expanded": 19, "three_routes": 19}
+TASK_TOTALS = {"classic": 11, "expanded": 19, "three_routes": 19, "room_credit": 19}
 
 
 def result_values(payload):
     fields = ("id", "seed", "completed", "star", "elapsed", "ending")
-    if not isinstance(payload, dict) or set(payload) - {"edition"} != set(fields):
+    if not isinstance(payload, dict):
         raise ValueError("Invalid result fields.")
     edition = payload.get("edition", "classic")
     if not isinstance(edition, str) or edition not in TASK_TOTALS:
         raise ValueError("Invalid game edition.")
+    extra = {"rooms", "clean_paws", "printed"} if edition == "room_credit" else set()
+    if set(payload) - {"edition"} != set(fields) | extra:
+        raise ValueError("Invalid result fields.")
     total = TASK_TOTALS[edition]
     run_id, seed, completed, star, elapsed, ending = (payload[name] for name in fields)
     if not isinstance(run_id, str) or not (8 <= len(run_id) <= 80):
@@ -166,12 +171,23 @@ def result_values(payload):
         raise ValueError("Result numbers are out of range.")
     if type(star) is not bool or not isinstance(ending, str):
         raise ValueError("Invalid ending.")
-    can_leave_with_star = edition in ("classic", "expanded")
-    valid = {
-        "full": completed == total,
-        "star": can_leave_with_star and star and completed < total,
-        "closed": completed < total and (not can_leave_with_star or not star),
-    }
+    if edition == "room_credit":
+        rooms, clean_paws, printed = (payload[key] for key in ("rooms", "clean_paws", "printed"))
+        if type(rooms) is not int or not 0 <= rooms <= 8:
+            raise ValueError("Invalid packed room count.")
+        if type(clean_paws) is not bool or type(printed) is not bool:
+            raise ValueError("Invalid desk or printer status.")
+        if completed < rooms + clean_paws + printed:
+            raise ValueError("Invalid completed task count.")
+        eligible = rooms + int(star) >= 8 and clean_paws and printed
+        valid = {"full": eligible, "closed": not eligible}
+    else:
+        can_leave_with_star = edition in ("classic", "expanded")
+        valid = {
+            "full": completed == total,
+            "star": can_leave_with_star and star and completed < total,
+            "closed": completed < total and (not can_leave_with_star or not star),
+        }
     if not valid.get(ending):
         raise ValueError("Ending does not match the result.")
     return run_id, seed, completed, star, elapsed, ending, edition

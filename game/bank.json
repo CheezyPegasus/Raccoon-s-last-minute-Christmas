@@ -1,8 +1,8 @@
 {
   "rules": {
-    "duration": 450,
-    "open_min": 28,
-    "open_max": 39,
+    "duration": 445,
+    "open_min": 22,
+    "open_max": 32,
     "print_min": 9,
     "print_max": 14
   },

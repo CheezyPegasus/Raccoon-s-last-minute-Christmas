@@ -243,7 +243,7 @@ def merge_set_by_material():
     groups = {}
     for obj in list(bpy.context.scene.objects):
         if obj.type == "MESH":
-            room = obj.parent if obj.parent and obj.parent.name.startswith(("Walls_", "Roof_", "Door_")) else None
+            room = obj.parent if obj.parent and obj.parent.name.startswith(("Walls_", "HallWall_", "Roof_", "Door_")) else None
             transform = obj.matrix_world.copy()
             obj.parent = room
             obj.matrix_world = transform
@@ -257,7 +257,7 @@ def merge_set_by_material():
         bpy.ops.object.join()
         objects[0].name = "Set_" + color
     for obj in list(bpy.context.scene.objects):
-        if obj.type == "EMPTY" and not obj.name.startswith(("Walls_", "Roof_", "Door_")):
+        if obj.type == "EMPTY" and not obj.name.startswith(("Walls_", "HallWall_", "Roof_", "Door_")):
             bpy.data.objects.remove(obj, do_unlink=True)
 
 
@@ -755,6 +755,7 @@ def library():
             room_color = [p["sage"],p["blue"],p["rose"],p["sage"],p["rose"],p["deep"],
                           mat("Ochre mail rug","c8ae7b"),mat("Loden coat rug","8c786e")][room_index]
             walls = empty(f"Walls_{room_id}")
+            hall_wall = empty(f"HallWall_{room_id}") if front else walls
             roof = empty(f"Roof_{room_id}")
             door = empty(f"Door_{room_id}")
             inside = -1.96 if front else 1.96
@@ -765,11 +766,11 @@ def library():
                 block("Oak skirting",(x+sign*3.49,y,.17),(.16,5.56,.24),p["oak"],.028,walls)
                 block("Sidewall cornice",(x+sign*3.49,y,2.24),(.17,5.60,.10),p["light"],.025,walls)
                 block("Doorway plaster",(x+sign*2.27,inside,1.12),(2.50,.13,2.24),
-                      p["linen"],.037,walls)
+                      p["linen"],.037,hall_wall)
                 block("Doorway wainscot",(x+sign*2.27,inside,.30),(2.47,.19,.58),
-                      room_color,.025,walls)
-                block("Door jamb",(x+sign*1.06,inside,1.12),(.16,.25,2.26),p["oak"],.027,walls)
-                block("Door stiles",(x+sign*1.84,inside,2.255),(1.64,.20,.09),p["light"],.026,walls)
+                      room_color,.025,hall_wall)
+                block("Door jamb",(x+sign*1.06,inside,1.12),(.16,.25,2.26),p["oak"],.027,hall_wall)
+                block("Door stiles",(x+sign*1.84,inside,2.255),(1.64,.20,.09),p["light"],.026,hall_wall)
             block("Backwall plaster",(x,outside,1.12),(7.08,.17,2.24),p["linen"],.035,walls)
             block("Backwall wainscot",(x,outside,.34),(7.05,.222,.61),room_color,.034,walls)
             block("Basswood cornice",(x,outside,2.24),(7.10,.25,.10),p["light"],.037,walls)
@@ -1201,60 +1202,111 @@ def cart_parcel(obj,p):
     printed_letters(obj,"HOME",(.18,-.06,.338),.061,p["cocoa"])
 
 
-def silk_hanger(parent, material):
-    curve = []
-    for i in range(37):
-        angle = 2*pi*i/36
-        reach = (1-cos(angle))*.5
-        curve.append((.116*sin(angle)*(.62+.38*reach),.402+.279*reach,
-                      .155+.016*sin(angle)))
-    strand("Short silk loop",curve,.007,material,parent)
-    strand("Silk hitch",[(.005,.394,.157),(-.022,.404,.169),
-           (.016,.418,.174),(.024,.399,.151),(-.009,.389,.147)],.007,material,parent)
+def silk_hanger(parent, material, highlight):
+    for ply, shade in enumerate((material, highlight)):
+        twist = ply*pi
+        curve = []
+        for i in range(65):
+            angle = 2*pi*i/64
+            reach = (1-cos(angle))*.5
+            curve.append((.104*sin(angle)*(.58+.42*reach)+.003*cos(18*angle+twist),
+                          .391+.311*reach+.003*sin(18*angle+twist),
+                          .159+.019*sin(angle)+.0025*cos(18*angle+twist)))
+        strand("Twisted silk",curve,.0055,shade,parent)
+    for offset in (-.009,.002,.013):
+        ring("Silk hitch",(offset,.397,.163),.027,.014,.006,material,parent)
+    strand("Short silk tail",[(0,.396,.167),(-.031,.401,.170),
+           (-.059,.428,.163),(-.067,.461,.153)],.006,highlight,parent)
 
 
-def ornament_craft_props(p):
-    walnut = mat("Pinecone heartwood","69422e",.83)
-    scales = [mat("Pinecone scale "+str(i),shade,.79) for i,shade in enumerate(
-        ("775039","a77752","8e5a3e","ae8158","634535"))]
-    gilt = mat("Old gold leaf","d3a459",.32,.65)
-    wax = mat("Burgundy waxed silk","984840",.53)
+def pine_scale(name, parent, material, profile, twist, lifted=0.0):
+    vertices = []
+    sides = (-1,-.75,-.38,0,.38,.75,1)
+    for y, width, crown, cup in profile:
+        for t in sides:
+            vertices.append((width*t+twist*y,y+.004*t,
+                             crown+cup*(1-t*t)+lifted))
+    span = len(sides)
+    faces = [(i*span+j,i*span+j+1,(i+1)*span+j+1,(i+1)*span+j)
+             for i in range(len(profile)-1) for j in range(span-1)]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices,[],faces)
+    mesh.update()
+    scale = bpy.data.objects.new(name,mesh)
+    bpy.context.collection.objects.link(scale)
+    scale.parent = parent
+    scale.data.materials.append(material)
+    for face in mesh.polygons:
+        face.use_smooth = True
+
+
+def ornament_props(p):
+    wood = mat("Pinecone heartwood","4e2d20",.83)
+    scales = [mat(f"Pinecone scale {i}",tone,.69) for i,tone in enumerate(
+        ("71442b","895531","9a643a","78482d","a57447","633c29","8e5532"))]
+    gilt = [mat("Leaf gold "+tone,tone,.27,.68) for tone in ("e8b758","d19a42","efc270")]
+    brass = mat("Eyelet brass","c49b5e",.29,.72)
+    silk = mat("Burgundy silk","8f302c",.43)
+    silk_edge = mat("Crimson silk sheen","be5445",.39)
+    detail = Random(417)
     cone = empty("pinecone_keepsake")
-    blob("Heartwood",(0,.0,.164),(.225,.395,.149),walnut,cone)
-    for row in range(10):
-        y = -.315 + row*.071
-        radius = .227 * sqrt(max(.07,1-(y/.365)**2))
-        for column in range(9):
-            a = (column+(row%2)*.5)*2*pi/9
-            x = radius*sin(a)
-            h = .161+radius*.65*cos(a)
-            base = empty(f"Scale_{row}_{column}",(x,y,h),cone)
-            base.rotation_euler.y = a
-            vertices = [(-.047,-.047,0),(.046,-.047,0),(.052,.016,.012),
-                        (0,.083,.033),(-.052,.016,.012),(0,.009,.040)]
-            faces = [(0,1,5),(1,2,5),(2,3,5),(3,4,5),(4,0,5),(4,3,2,1,0)]
-            mesh = bpy.data.meshes.new("Carved pine scale")
-            mesh.from_pydata(vertices,[],faces)
-            scale = bpy.data.objects.new("Pine scale",mesh)
-            bpy.context.collection.objects.link(scale)
-            scale.parent = base
-            scale.data.materials.append(scales[(row+column*3)%len(scales)])
-            strand("GiltBand_"+str(row//4 if row<8 else 2),
-                          [(-.040,.022,.019),(0,.077,.041),(.040,.022,.019)],.004,gilt,base)
-    ring("Fine brass eyelet",(0,.385,.153),.063,.056,.009,gilt,cone)
+    blob("Heartwood",(0,-.035,.161),(.181,.355,.124),wood,cone)
+    for row in range(12):
+        y = -.333 + row*.059
+        belly = sqrt(max(.06,1-((y+.042)/.367)**2))
+        radius = .206 * belly
+        columns = max(5,round(12*belly))
+        for column in range(columns):
+            angle = (column+row*.56)*2*pi/columns+detail.uniform(-.064,.064)
+            x = radius*sin(angle)
+            h = .162+radius*.61*cos(angle)
+            base = empty(f"Scale_{row}_{column}",(x,y+detail.uniform(-.009,.008),h),cone)
+            base.rotation_euler.y = angle
+            base.rotation_euler.z = detail.uniform(-.11,.11)
+            width = detail.uniform(.036,.048)
+            rise = detail.uniform(.041,.069) * (.86+.14*belly)
+            twist = detail.uniform(-.17,.17)
+            crown = [(-.044,.52*width,-.014,.006),(-.025,.82*width,-.007,.009),
+                     (.000,width,.006,.013),(.027,.96*width,.021,.014),
+                     (.052,.76*width,rise*.70,.010),(.067,.47*width,rise,.007),
+                     (.073,.10*width,rise*.97,.003)]
+            pine_scale("Curled wood scale",base,detail.choice(scales),crown,twist)
+            edge = [(.044,.71*width,.021+(rise*.70-.021)*.68,.0115),
+                    (.052,.76*width,rise*.70,.010),(.067,.47*width,rise,.007),
+                    (.073,.10*width,rise*.97,.003)]
+            pine_scale(f"GiltBand_{row//4}",base,detail.choice(gilt),edge,twist,.002)
+    blob("Eyelet seat",(0,.337,.152),(.045,.049,.030),brass,cone)
+    ring("Brass eyelet",(0,.389,.156),.050,.052,.010,brass,cone)
     finished = empty("finished_pinecone")
     originals = [cone]+list(cone.children_recursive)
     replicas = {original: original.copy() for original in originals}
     for original, replica in replicas.items():
         bpy.context.collection.objects.link(replica)
         replica.parent = finished if original==cone else replicas[original.parent]
-    silk_hanger(finished,wax)
-    brush=empty("gilding_brush")
-    strand("Walnut handle",[(0,-.26,.035),(0,-.10,.035),(0,.05,.035)],.030,walnut,brush)
-    block("Brass ferrule",(0,.076,.035),(.10,.087,.058),gilt,.015,brush)
-    for i in range(9):
-        x=(i-4)*.009
-        strand("Soft bristles",[(x,.10,.04),(x*1.16,.164,.021),(x*1.22,.194,.012)],.006,p["linen"],brush)
+    silk_hanger(finished,silk,silk_edge)
+
+    brush = empty("gilding_brush")
+    blob("Turned walnut handle",(0,-.133,.031),(.025,.167,.023),wood,brush)
+    block("Brass ferrule",(0,.050,.035),(.098,.096,.051),brass,.015,brush)
+    for i in range(15):
+        x = (i-7)*.006
+        length = detail.uniform(.183,.200)
+        strand("Soft bristle",[(x,.085,.035),(x*1.12,.145,.023),
+               (x*1.27,length,.013)],.0036,p["linen"],brush)
+
+    tin = empty("gilding_tin")
+    taper("Brass leaf tin",(0,0,.025),.137,.149,.050,brass,tin,32)
+    ring("Rolled tin lip",(0,0,.054),.135,.135,.010,brass,tin)
+    for i in range(12):
+        angle = 2*pi*i/12
+        r = detail.uniform(.021,.081)
+        flake = block("Gold leaf flake",(r*cos(angle),r*sin(angle),.039+i*.0017),
+                      (.066,.048,.003),gilt[i%3],0,tin,angle)
+        flake.rotation_euler.x = detail.uniform(-.18,.18)
+
+
+def ornament_craft_props(p):
+    ornament_props(p)
     staple=empty("desk_stapler")
     block("Steel base",(0,0,.045),(.31,.64,.086),p["steel"],.025,staple)
     top=empty("StaplerArm",(0,-.23,.13),staple)

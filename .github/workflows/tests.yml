@@ -1,0 +1,27 @@
+name: Godot tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  headless:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.7.2
+          use-dotnet: false
+
+      - name: Import Godot assets
+        run: godot --headless --path . --editor --import
+
+      - name: Run the six focused cases
+        run: timeout 90s godot --headless --debug --ignore-error-breaks --path . --script res://tests/demo_cases.gd
+
+      - name: Run the complete playthrough
+        run: timeout 90s godot --headless --debug --ignore-error-breaks --path . --script res://tests/playthrough.gd

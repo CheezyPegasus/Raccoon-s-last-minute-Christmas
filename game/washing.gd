@@ -15,13 +15,14 @@ const PRESS_END := 1.19
 const RIGHT_TURN_END := .66/.73
 const SCRUB_IN := 1.94
 const SCRUB_OUT := 4.59
+# Time, left/right wrist positions, left roll in degrees, and left/right digit curl.
 # Lift on the clear side of the dispenser before reaching over its head.
 const REACH := [
 	[0.00,Vector3(-.48,.37,.99),Vector3(.43,.37,1.05),-12,.13,.19],
-	[.29,Vector3(-.77,.98,1.03),Vector3(.15,.49,1.00),-11,125,.14,.44],
-	[.50,Vector3(-.91,1.255,.93),Vector3(-.24,.60,.74),-9,164,.16,.44],
-	[.66,Vector3(-.96,1.225,.625),Vector3(-.47,.66,.52),-8,168,.21,.46],
-	[.81,Vector3(-.96,1.064,.625),Vector3(-.47,.67,.51),-8,168,.30,.46],
+	[.29,Vector3(-.77,.98,1.03),Vector3(.15,.49,1.00),-11,.14,.44],
+	[.50,Vector3(-.91,1.255,.93),Vector3(-.24,.60,.74),-9,.16,.44],
+	[.66,Vector3(-.96,1.225,.625),Vector3(-.47,.66,.52),-8,.21,.46],
+	[.81,Vector3(-.96,1.064,.625),Vector3(-.47,.67,.51),-8,.30,.46],
 	[1.04,Vector3(-.96,1.064,.625),Vector3(-.47,.67,.51),-8,.30,.46],
 	[1.19,Vector3(-.96,1.225,.625),Vector3(-.44,.67,.56),-8,.21,.45],
 	[1.39,Vector3(-.81,1.16,1.03),Vector3(-.12,.58,.74),4,.27,.43],

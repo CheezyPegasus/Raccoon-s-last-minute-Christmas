@@ -1,59 +1,64 @@
-# Raccoon’s Last-Minute Christmas · 3D
+# Evicted Raccoon II — Raccoon's Last-Minute Christmas
 
-A native Godot game with an original Blender library, characters, and props. The raccoon has one winter evening to pack the contents of his study-table apartment onto a single cart.
+## What the game is
 
-## Play on desktop
+I made this game after taking inspiration from two things, plus one earlier game of my own.
 
-Unzip the project to a regular folder. In the Godot 4.7.2 Project Manager, choose **Import**, select this folder’s `project.godot`, and let the assets import. Press **F5** to play. Blender is only needed to edit the artwork.
+- There was footage on YouTube of a raccoon getting blown out of his tree hole after arborists cut the tree down. The caption was “My boy got evicted 😭🦝,” and I thought it was really funny and cute how he looked confused for two seconds before deciding to flee 🦝💨.
+- On one particularly busy day at CMU, I was desperately trying to find a study space in Sorrells. Every room was booked, but a lot of them were still empty. I’d go into one, work until someone showed up with a reservation and effectively evicted me, then move to the next room. After a couple rounds of this, my brain made the connection. I was basically the raccoon, just trying to find somewhere to work quietly.
 
-- Click an open room or use **WASD / arrows** to walk. Press **E** at a door to work there.
-- At the workbench, drag objects with a mouse or trackpad. You can also click an object and then click its destination.
-- Fold a flat carton by clicking the arrows on its flaps or using the arrow keys. For tape, ribbon, and the blanket, drag along the trail or click START and then FINISH.
-- For detailed work, press at the bright guide dot and follow the path, or hold and release when the action calls for it. Turn selected lantern batteries using **R** or the mouse wheel.
-- Use **Esc** to put work down or return to the hall.
-- Complete all eight room objectives, collect the printout, and sanitize your paws at the front desk to unlock the exit.
-- The raccoon pulls a three-tier cart that fills as he packs. He parks it beside the door while he works inside. Gray glass covers occupied rooms so you can see the person inside.
+Those two things inspired my HW10 submission, **Evicted Raccoon Simulator**. It was a 2D game that looked 3D, with fairly simple stealth mechanics. I liked the sneaking around, but I still wanted to capture what it felt like to try to get something done in a library where any room you’re in might be someone else’s.
 
-| Room | Objective | Mini-tasks |
-|---|---|---|
-| Usual room | Pack up the study | Fold and tape the moving box, then wind the charger and sleeve the laptop |
-| Corner study | Recover the library stash | Find the marked books |
-| Snack room | Get ready for the road | Pack the order into the snack tin and hold the kettle to pour into the flask, then release at the gold ring |
-| Whiteboard room | Turn in the homework | Solve the four worksheet parts and send them to the printer |
-| Gift room | Pack the Christmas gifts | Fold cartons for three gifts, tie the ribbon, and gild and thread a pinecone ornament |
-| Group room | Prepare the cove kit | Nest the crates, fit four torn pieces into the lining from six scraps, and roll the wool blanket and wind its cord |
-| Mail room | Send the holiday mail | Address the envelope, choose the requested winter stamp, sort three letters, and fold, pad, and seal the parcel |
-| Coat room | Bundle up for the walk home | Match the mittens, pack the scarf and beanie, and match cell polarity and test the lantern |
-| Printer | Collect the homework | Submit the checked worksheet to unlock the station and start the print job. Ease a jammed page out of the rollers if you want to speed it up, then stack the pages and press the stapler |
-| Front desk | Sanitize the raccoon’s paws | Click the light-blue pump. The raccoon dispenses gel, scrubs between its toes, and shakes its paws dry |
+For Project 3, I took that idea further. I built Sorrells as a 3D space, gave students their own room bookings, and let them actually walk in and talk to you. I also designed a bunch of cute, heartwarming tasks and illustrations. The premise this time is that the raccoon has to pack up before winter break. You might be halfway through painting an ornament when someone comes in to claim the room. Your progress is saved, so you can come back and finish it later.
 
-Rooms start with at least 28 seconds of availability when they open. The visitor chooses a line from the dialogue bank. After the three-second conversation and eviction, the raccoon pleads for one second before movement returns. Room walls turn translucent behind the characters and the game panels briefly hide so both characters are visible. Packed cargo, placed items, raised flaps, traced work, and worksheet drafts survive room evictions. Select **Continue the night** from the title screen to resume an unfinished run after closing the game. If the printout is the only task left at closing time, you can still collect it and take the cart home. A seed fixes item selection and position, book clues, the snack list, the torn edges and colors of the crate lining, the requested stamp, mail destinations, the mitten pairs, and the Christmas star placement.
+## How to play
 
-| Route | Requirement | Ending |
-|---|---|---|
-| 0 | Closing time arrives before the exit is unlocked | The raccoon is evicted with his messy cart |
-| 1 | Unlock the exit and take the cart home | The raccoon settles into his cove with a croissant |
-| 2 | Find the hidden star, unlock the exit, and take the cart home | The same cozy cove, with the star on the tree |
+- **WASD** or **↑ ↓ ← →** to move around the hallway.
+- **E** near a room to open its task menu. You can also click a room to walk over to it.
+- **Click or drag** with your mouse or trackpad to work with items like books, envelopes, and crates.
+- **↑ ↓ ← →** at a folding station to fold the cardboard flaps.
+- **Type your answers** into the worksheet in Room D and use the pointer to plot points on the graph.
+- **Esc** to put down a task or back out of a station.
 
-## Run with local game data
+### Lights out
 
-The game works offline using the included worksheet and dialogue bank. For live dialogue from SQLite and recorded runs, launch the optional `local_server.py` included in the project download, or the repo’s existing `server.py`, using Python 3.10+.
+When the timer hits **1:00**, the library dims. The raccoon gets a tiny warm flashlight that follows him down the hallway and lights up the workbench while he packs. You can keep working through the final minute.
 
-```sh
-python3 local_server.py
-godot --path . -- --server=http://127.0.0.1:8000 --seed=42
-```
+### How to win
 
-Run history is also saved locally under Godot’s `user://` game data directory. Omit `--seed` for a new random run.
+1. **Pack all eight rooms**, or **pack seven and find the hidden Christmas star**. The star covers one room objective.
+2. **Submit the Room D worksheet and collect your printout** at the printer.
+3. **Clean your paws** at the front desk.
+4. **Take your cart to the exit.**
 
-## Edit and verify
+If the printout is the only thing left at closing time, you can still collect it and leave.
 
-The hall uses the Blender models in `art_source/` and the imported GLBs in `assets/`. The raccoon and visitors use camera-facing illustrations in the 3D scene. Student appearances are drawn without concurrent duplicates from a seeded 12-student roster. They walk in, speak during eviction, and use their seated laptop pose in private rooms. The librarian reads at her seat and walks up to greet players at the front desk. Player frames are in `assets/raccoon-poses/` and all 52 visitor and librarian frames are in `assets/npcs/`. The two walk frames advance with distance in the 3D hall. Reactions appear during evictions, at the workbench, and on the ending screen. The game uses Alegreya and Berkshire Swash under the bundled SIL Open Font Licenses.
+## What I’m proud of
 
-```sh
-blender --background --factory-startup --python tools/make_art.py
-godot --headless --path . --editor --import
-godot --headless --debug --ignore-error-breaks --path . --script res://tests/playthrough.gd
-```
+I’m most proud of the paw-washing animation, actually. AI kept spitting out animations that got neither the paw proportions nor the washing motion right. In some versions the wrists looked dislocated. In others the raccoon was rubbing the backs of his paws together.
 
-The playthrough uses a synthetic save and exercises room navigation, mouse drags, carton folding, the paw-cleaning animation, eviction checkpoints, the printer closing-time exception, the hidden star, and each ending.
+I looked up footage of actual raccoons washing their paws and shared it with ChatGPT as a reference. I also added Godot-specific tooling so I could iterate on the animation in the game. Breaking down what looked wrong frame by frame helped me get much better results than just asking for cuter paws again.
+
+## Run locally
+
+1. Install **Godot 4.7.2** and download or clone the project.
+2. Open the Godot Project Manager, click **Import**, and select `project.godot` in the project folder.
+3. Let Godot finish importing the assets, then press **F5** to play.
+
+The game runs offline. You don’t need an account, an API key, or Blender to play. See [the test instructions](tests/README.md) if you want to run the checks locally.
+
+## How I used AI
+
+AI helped me immensely, from building the game’s structure and designing the sprites to implementing the mini-tasks for each room. I supplied the references, played the builds, and pointed out what felt off. I also personally revised the eviction timing four or five times. I wanted rooms to change hands often enough to keep the pressure on while still giving players a fair chance to finish longer tasks like the worksheet.
+
+See the [prompt log](prompt_log.md) for the iteration history and the [technical review](REVIEW.md) for the eviction timing.
+
+## Demo and portfolio
+
+- **Demo videos:** [Edited demo and full recording](https://drive.google.com/drive/folders/1XkYrN1BT2Ftmbl7YuxJFJHTAtvbp9LdL?usp=sharing)
+- **Portfolio entry:** [https://cheezypegasus.github.io/Yikai-Charlie-Chen.github.io/projects/#evicted-raccoon-ii](https://cheezypegasus.github.io/Yikai-Charlie-Chen.github.io/projects/#evicted-raccoon-ii)
+
+## AI-assisted notes
+
+- **Advantage:** AI let me prototype a lot of different room interactions quickly. I could play a build, notice that something like a gift-wrapping gesture felt awkward, and try a more specific interaction in the next version.
+- **Shortcoming:** An animation could look okay in one screenshot and still have a wrist stretch or clip through the mat in motion. I had to inspect the actual sequence and point to the exact frames where it broke.

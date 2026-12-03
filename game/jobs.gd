@@ -119,10 +119,16 @@ static func stages(id: String, run_seed := 0) -> Array:
 		"mittens":
 			var pairs := MITTENS.duplicate()
 			shuffle(pairs,rng)
+			var loose: Array = []
 			var slots: Array = []
-			for pair: Array in pairs:
-				slots.append([pair[0],""])
-			result = [stage("Find each mitten’s partner. Match the knit and put the thumbs together.", "mittens", MITTENS.duplicate(), slots)]
+			for i in range(pairs.size()):
+				var pair: Array = pairs[i]
+				var on_right := i * 2 < pairs.size()
+				var model: String = pair[1]
+				loose.append([pair[0],model if on_right else model+"_mate",pair[2]])
+				slots.append([pair[0],"",[pair[0]],model+"_mate" if on_right else model])
+			shuffle(slots,rng)
+			result = [stage("Match each knit pattern. Set each mitten beside its opposite hand with the thumbs facing.", "mittens", loose, slots)]
 		_:
 			result = base_stages(id)
 	if id == "gifts":
@@ -166,7 +172,7 @@ static func base_stages(id: String) -> Array:
 					[["pad","1. Tissue"],["house","2. House"],["lid","3. Lid"]], true),
 			]
 		"ornament":
-			return [craft("gild"),craft("thread")]
+			return [craft("gild"),craft("paint_ball")]
 		"crates":
 			return [stage("Set the matching crate inside each rim. Start with the wider crate.", "nest",
 				[["small","crate_small","Small crate"],["medium","crate_medium","Medium crate"]],

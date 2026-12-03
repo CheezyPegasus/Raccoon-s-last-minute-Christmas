@@ -20,10 +20,13 @@ const STRIDE_LENGTH := 1.30
 var gait := 0.0
 var current_pose := ""
 var sprite: Sprite3D
+var visual: Node3D
 var shadow: MeshInstance3D
 
 
 func _ready() -> void:
+	visual = Node3D.new()
+	add_child(visual)
 	sprite = Sprite3D.new()
 	sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	sprite.pixel_size = 1.0 / 400.0
@@ -33,7 +36,7 @@ func _ready() -> void:
 	sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Every frame has its paw anchor at (384, 564) in a 768×640 canvas.
 	sprite.offset.y = 244.0
-	add_child(sprite)
+	visual.add_child(sprite)
 
 	shadow = MeshInstance3D.new()
 	var plane := PlaneMesh.new()
@@ -44,7 +47,7 @@ func _ready() -> void:
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://game/character_shadow.gdshader")
 	shadow.material_override = material
-	add_child(shadow)
+	visual.add_child(shadow)
 	set_pose("idle")
 
 
@@ -54,6 +57,17 @@ func set_foreground(enabled: bool) -> void:
 	sprite.no_depth_test = enabled
 	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED if enabled else SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
 	sprite.render_priority = 5 if enabled else 0
+
+
+func align_sprite(camera: Camera3D, grounded: bool) -> void:
+	sprite.billboard = BaseMaterial3D.BILLBOARD_DISABLED if grounded else BaseMaterial3D.BILLBOARD_ENABLED
+	if grounded:
+		# Keep the sprite upright so the camera sees it on the correct side of the wall.
+		var view := camera.global_basis
+		var height := 1.0 / maxf(.20, view.y.y)
+		sprite.global_basis = Basis(view.x, Vector3.UP * height, view.x.cross(Vector3.UP))
+	else:
+		sprite.basis = Basis.IDENTITY
 
 
 func set_pose(id: String) -> void:
@@ -78,7 +92,7 @@ func pose(direction: Vector3, distance: float, delta: float, expression := "") -
 		gait = 0.0
 	set_pose(expression if not expression.is_empty() else (
 		("walk_a" if gait < .5 else "walk_b") if moving else "idle"))
-	sprite.position.y = sin(gait * TAU * 2.0) * .046 if moving and expression.is_empty() else 0.0
+	sprite.position.y = absf(sin(gait * TAU * 2.0)) * .035 if moving and expression.is_empty() else 0.0
 	if direction.length_squared() > .0001 and current_pose in ["walk_a", "walk_b", "dash", "panicked"]:
 		var camera := get_viewport().get_camera_3d()
 		if camera != null:
