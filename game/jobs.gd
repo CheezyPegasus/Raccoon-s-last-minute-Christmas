@@ -99,13 +99,12 @@ static func stages(id: String, run_seed := 0) -> Array:
 		"lining":
 			var pieces := LINERS.duplicate()
 			shuffle(pieces,rng)
-			pieces.resize(4)
 			var slots: Array = []
-			for i in range(pieces.size()):
+			for i in range(4):
 				var piece: Array = pieces[i]
 				slots.append(["corner%d" % i, piece[2], [piece[0]]])
-			result = [stage("Fit all four scraps together along their torn edges.", "lining", pieces, slots)]
-			result[0].wrong = "Check the torn edge where the papers meet."
+			result = [stage("Match a scrap to each corner. Two of the six are extras.", "lining", pieces, slots)]
+			result[0].wrong = "Match the color and torn edges to the corner."
 		"postcard":
 			var stamp: Array = STAMPS[("winter-postage/%d" % run_seed).hash() % STAMPS.size()]
 			var recipients: Array = MAIL_ADDRESSES["home"]

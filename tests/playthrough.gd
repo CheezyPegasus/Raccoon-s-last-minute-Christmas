@@ -376,9 +376,19 @@ func run() -> void:
 	check(world.bench.sounds.feedback_player == null,"a subtask does not play the room completion cue")
 	press(Night.TASKS.lining)
 	check(world.bench.visible,"lining scene visible")
-	check(world.bench.items.size() == 4,"the crate starts with four loose scraps")
+	check(world.bench.items.size() == 6,"the crate starts with six loose scraps")
 	check(world.task_raccoon.texture == RaccoonPlayer.TEXTURES.tucked, "Bench uses the tucked-paws pose")
 	var lining: Dictionary = Jobs.stages("lining",world.game.run_seed)[0]
+	var corner_scraps: Array = lining.slots.map(func(slot: Array): return slot[2][0])
+	var extras: Array = world.bench.items.keys().filter(func(scrap): return scrap not in corner_scraps)
+	check(extras.size() == 2,"two scraps are extras")
+	for extra: String in extras:
+		for slot: Array in lining.slots:
+			drag(extra,slot[0])
+	check(world.bench.placed.is_empty() and world.bench.items.size() == 6,
+		"neither extra is accepted in any of the four corners")
+	drag(corner_scraps[0],"corner1")
+	check(world.bench.placed.is_empty(),"a matching scrap cannot fit a different corner")
 	drag(lining.slots[0][2][0],"corner0")
 	drag(lining.slots[1][2][0],"corner1")
 	check(world.game.state("lining").placed.size()==2,"real pointer drops place two paper scraps")
@@ -447,9 +457,11 @@ func run() -> void:
 	move_to_room("F")
 	press(Night.TASKS.lining)
 	check(world.game.state("lining").placed.size()==2,"crate retains both scraps after eviction")
-	check(world.bench.items.size() == 2,"only the two unplaced scraps return after eviction")
+	check(world.bench.items.size() == 4,"two matching scraps and two extras return after eviction")
 	drag(lining.slots[2][2][0],"corner2")
 	drag(lining.slots[3][2][0],"corner3")
+	check(world.game.finished.has("lining") and world.bench.items.size() == 2,
+		"matching the four corners completes the task with both extras left over")
 	await take("15-lining-complete")
 	tick(.40)
 	await packing("blanket")
@@ -923,7 +935,10 @@ func run() -> void:
 	var repeated := Night.new(473,world.bank)
 	check(control.rules.open_min == 22 and control.rules.open_max == 32 and control.available_at.A >= 22,
 		"initial room bookings use the shorter window")
-	check(control.rules.duration == 445, "the night is five seconds shorter")
+	check(control.rules.duration == 330, "the night timer starts at five minutes and thirty seconds")
+	var older_bank: Dictionary = world.bank.duplicate(true)
+	older_bank.rules.duration = 445
+	check(Night.new(473,older_bank).rules.duration == 330, "older rule sets respect the shorter maximum")
 	check(control.visit_window("D") == 62.0,
 		"the worksheet keeps its longer visit window")
 	var ordered_windows: Array[float] = []
@@ -952,10 +967,11 @@ func run() -> void:
 		var liner: Dictionary = Jobs.stages("lining",seed_value)[0]
 		var visible_scraps: Array = liner.items.map(func(piece: Array): return piece[0])
 		var required_scraps: Array = liner.slots.map(func(slot: Array): return slot[2][0])
-		visible_scraps.sort()
-		required_scraps.sort()
-		check(required_scraps.size() == 4 and visible_scraps == required_scraps,
-			"every visible scrap fits one of the crate corners")
+		check(visible_scraps.size() == 6 and visible_scraps.all(func(scrap): return visible_scraps.count(scrap) == 1),
+			"every lining layout deals six distinct colors")
+		check(required_scraps.size() == 4 and liner.slots.all(func(slot): return slot[2].size() == 1) and
+			required_scraps.all(func(scrap): return scrap in visible_scraps and required_scraps.count(scrap) == 1),
+			"each of the four corners accepts exactly one different scrap")
 	var atlas_covers := {}
 	for seed_value in range(12):
 		for book_stage: Dictionary in Jobs.stages("books",seed_value):
@@ -1021,6 +1037,9 @@ func run() -> void:
 	world.game.finished.erase("paws")
 	check(world.game.ending().is_empty(),"star credit still requires clean paws")
 	world.game.finished["paws"] = true
+	move_to_room("X")
+	check(button_named("Push the cart outside") == null and not world.ended,
+		"seven packed rooms plus the star cannot leave early")
 	world.game.clock = float(world.game.rules.duration)-.04
 	tick(.15)
 	check(world.ended and world.ending_star.visible and world.game.room_count() == 7,

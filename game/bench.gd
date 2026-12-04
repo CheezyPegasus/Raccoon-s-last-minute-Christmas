@@ -404,7 +404,9 @@ func loose_liner(item: String, where: Vector3) -> MeshInstance3D:
 	for i in range(stage.slots.size()):
 		if item in stage.slots[i][2]:
 			return liner_mesh(i,where,item,false,true)
-	return liner_mesh(absi(item.hash())%4,where,item,false,true)
+	var extra := liner_mesh(absi(item.hash())%liner_pieces.size(),where,item,false,true)
+	extra.scale.x = .75
+	return extra
 
 
 func liner_mesh(index: int, where: Vector3, item: String, guide := false, loose := false) -> MeshInstance3D:

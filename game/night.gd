@@ -24,6 +24,7 @@ const TASKS = {
 	"winter_bag": "Pack the scarf and beanie", "lantern": "Load and test the lantern"
 }
 const STAR_SPOT_COUNT := 3
+const MAX_NIGHT_SECONDS := 330
 const MAX_OCCUPIED_SECONDS := 40.0
 # Tighter tasks get less spare time. D needs a longer absolute floor for the worksheet.
 const VISIT_SECONDS := {"D":62.0, "E":23.0, "A":26.0, "F":29.0,
@@ -60,6 +61,7 @@ func _init(the_seed: int, bank: Dictionary) -> void:
 	dialogue_rng.seed = the_seed ^ 0x93ab2943
 	star_rng.seed = the_seed ^ 0xb76cde01
 	rules = bank.rules.duplicate()
+	rules.duration = mini(int(rules.duration), MAX_NIGHT_SECONDS)
 	# Older local servers and checkpoints supplied a wider default booking window.
 	if int(rules.open_max) == 39 and int(rules.open_min) in [22, 28]:
 		rules.open_min = 22
@@ -276,7 +278,8 @@ func room_count() -> int:
 
 
 func room_goal_met() -> bool:
-	return room_count() + int(has_star) >= ROOMS.size()
+	var star_credit := int(has_star and clock >= float(rules.duration))
+	return room_count() + star_credit >= ROOMS.size()
 
 
 func ending() -> String:

@@ -532,7 +532,7 @@ func build_ui() -> void:
 	title.add_child(label("SORRELLS LIBRARY",13,BOLD,MUTED))
 	add_spacer(top)
 	var run_info := vbox(top,0)
-	clock_label = label("7:30",28,BOLD,GOLD)
+	clock_label = label("",28,BOLD,GOLD)
 	clock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	run_info.add_child(clock_label)
 	goal_label = label("0 of %d rooms packed" % Night.ROOMS.size(),16,FONT,MUTED)
@@ -910,7 +910,7 @@ func refresh_hud() -> void:
 	var left := maxi(0,ceili(float(game.rules.duration)-game.clock))
 	clock_label.text = "%d:%02d" % [floori(left/60.0),left%60]
 	goal_label.text = "%d of %d rooms packed" % [game.room_count(),Night.ROOMS.size()]
-	star_status.text = "★  Christmas star · Counts as one room" if game.has_star else ""
+	star_status.text = "★  Christmas star · Room credit at closing" if game.has_star else ""
 	for row: Array in Night.ROOMS:
 		var id: String = row[0]
 		var occupied: bool = game.room_occupied(id)
@@ -1490,7 +1490,7 @@ func finish_star() -> void:
 	game.has_star = true
 	save_checkpoint()
 	task_detail.text = "You found the Christmas star."
-	task_progress.text = "It counts as one room and goes on the tree when you get home."
+	task_progress.text = "It counts as one room at closing and goes on the tree when you get home."
 	task_end_delay = 1.35
 	task_reaction = "delighted"
 	task_reaction_time = 1.55
@@ -1554,7 +1554,7 @@ func close_station() -> void:
 func draw_exit() -> void:
 	start_card("FRONT EXIT","Ready to head home?")
 	var ending: String = game.ending()
-	var message := "Pack eight rooms, or seven and the star.\nCollect the printout and clean your paws."
+	var message := "Pack eight rooms to leave early.\nSeven rooms + star? Wait for closing.\nBring your printout and clean paws."
 	if not ending.is_empty():
 		message = "The star covers the last room.\nYour cart is ready." if game.room_count() < Night.ROOMS.size() else "Everything fits on one cart."
 	if closing and ending.is_empty():

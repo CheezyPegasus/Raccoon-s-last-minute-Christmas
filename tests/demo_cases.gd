@@ -242,8 +242,10 @@ func test_star_credit() -> void:
 		"The hunt ends when the player finds the star")
 	world.game.finished["paws"] = true
 	world.game.finished["printout"] = true
+	expect(world.game.ending().is_empty(), "Finding the star cannot unlock an early departure with seven rooms")
+	world.game.clock = float(world.game.rules.duration)
 	expect(world.game.has_star and world.game.room_count() == 7 and world.game.ending() == "full",
-		"Finding the star satisfies the room goal without inflating the packed-room count")
+		"At closing, the star satisfies the room goal without inflating the packed-room count")
 	world.game.finished.erase("printout")
 	expect(world.game.ending().is_empty(), "Star credit cannot replace the printout")
 	world.game.finished["printout"] = true

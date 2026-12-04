@@ -26,10 +26,10 @@ When the timer hits **1:00**, the library dims. The raccoon gets a tiny warm fla
 
 ### How to win
 
-1. **Pack all eight rooms**, or **pack seven and find the hidden Christmas star**. The star covers one room objective.
+1. **Pack all eight rooms**, or **pack seven and find the hidden Christmas star**. The star covers one room objective when the **5:30** timer runs out.
 2. **Submit the Room D worksheet and collect your printout** at the printer.
 3. **Clean your paws** at the front desk.
-4. **Take your cart to the exit.**
+4. **Take your cart to the exit.** Early departure requires all eight rooms.
 
 If the star is in your cart and you’ve met the goals, you leave automatically at closing. If your only remaining task is cleaning your paws or collecting a submitted worksheet, you can finish it after closing. The star still only counts as one room.
 
