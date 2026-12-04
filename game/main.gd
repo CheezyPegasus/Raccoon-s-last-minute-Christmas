@@ -1314,6 +1314,10 @@ func refresh_camera(delta: float) -> void:
 	var easing := 1.0 if snap else minf(1.0,delta*6.0)
 	camera_look = camera_look.lerp(look,easing)
 	camera_offset = camera_offset.lerp(angle,easing)
+	if started and not ended and not bench.visible and zone(player.position).is_empty():
+		# Keep the occupied roofs behind the hallway even while the doorstep
+		# menu or the tail of a room-camera transition is still on screen.
+		camera_offset.z = minf(camera_offset.z,camera_offset.y * (MAIN_ANGLE.z / MAIN_ANGLE.y))
 	camera_zoom = lerpf(camera_zoom,zoom,easing)
 	camera.size = camera_zoom
 	camera.position = camera_look+camera_offset

@@ -46,6 +46,16 @@ func model_bounds(model: Node3D) -> AABB:
 	return bounds
 
 
+func check_hall_roof_clearance() -> void:
+	var toward_camera: Vector3 = world.camera.global_basis.z
+	var projection := toward_camera.z / toward_camera.y
+	var paws: Vector3 = world.player.global_position
+	var wheels := model_bounds(world.cart)
+	check(paws.z + (2.325 - paws.y) * projection < 1.96 and
+		wheels.end.z + (2.325 - wheels.position.y) * projection < 1.96,
+		"hall camera keeps paws and cart wheels outside the projected room roof")
+
+
 func check_ending_alignment() -> void:
 	var text: Rect2 = world.cover_panel.get_rect()
 	var art: Rect2 = world.ending_art.get_rect()
@@ -558,6 +568,20 @@ func run() -> void:
 		"packed-room seats never reopen or schedule a second arrival")
 	check(world.game.room_occupied("F") and world.game.can_visit_station("F"),
 		"the player can return to search a packed room even after a student arrives")
+	move_to_room("F")
+	check(world.room_roofs.F.visible and world.zone(world.player.position).is_empty(),
+		"the packed-room menu opens from the hall with its roof still visible")
+	check_hall_roof_clearance()
+	await take("42-packed-room-doorway")
+	world.back_out()
+	Input.action_press("down")
+	Input.action_press("left")
+	for frame in range(40):
+		tick(1.0 / 60.0)
+		check_hall_roof_clearance()
+	Input.action_release("down")
+	Input.action_release("left")
+	await take("43-walking-past-packed-rooms")
 	make_room_open("A")
 	move_to_room("A")
 	press(Night.TASKS.box)
