@@ -543,6 +543,13 @@ func run() -> void:
 	var book_prompt: String = world.bench.stage.prompt
 	check(world.task_help.visible and world.task_status.text == book_prompt,
 		"the first book's title and cover appear as soon as the task opens")
+	check(world.task_detail.text == "Move the matching book to the returns tray." and
+		world.task_detail.get_theme_color("font_color") == world.MUTED,
+		"the shelf opens with a separate muted instruction")
+	for book_info: Array in world.bench.stage.items:
+		var book_label: Label3D = world.bench.item_labels[book_info[0]]
+		check(book_label.text == "%s - %s" % [String(book_info[3]).capitalize(),book_info[2]],
+			"the book label shows the model's cover color before its type")
 	await take("12-book-shelf")
 	var book_slot: Array = world.bench.stage.slots[0]
 	for decoy: String in world.bench.items:

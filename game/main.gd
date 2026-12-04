@@ -1436,11 +1436,14 @@ func show_task_raccoon() -> void:
 
 
 func bench_update(prompt: String, count: int, total: int) -> void:
+	var is_books := active_task == "books"
+	task_detail.add_theme_color_override("font_color", MUTED if is_books else IVORY)
+	task_detail.add_theme_font_size_override("font_size", 17 if is_books else 20)
 	task_detail.text = prompt
-	if active_task == "books":
+	if is_books:
 		task_status.text = bench.stage.prompt
 		if prompt == bench.stage.prompt:
-			task_detail.text = ""
+			task_detail.text = "Move the matching book to the returns tray."
 	fold_controls.visible = bench.folding != null
 	for side: String in fold_buttons:
 		fold_buttons[side].disabled = bench.folding == null or bench.placed.has(side)

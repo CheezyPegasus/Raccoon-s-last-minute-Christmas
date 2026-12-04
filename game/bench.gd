@@ -206,7 +206,7 @@ func open_job(id: String, draft: Dictionary, run_seed: int) -> void:
 		var where := source_position(i, available.size())
 		if scene == "books":
 			where = Vector3(-3.52+.81*i,.39,-.23)
-		if available.size() > 1:
+		elif available.size() > 1:
 			where += Vector3(layout.randf_range(-.095,.095),0,layout.randf_range(-.12,.12))
 		item_home[key] = where
 		item_types[key] = info[1]
@@ -222,9 +222,15 @@ func open_job(id: String, draft: Dictionary, run_seed: int) -> void:
 		if info[1] in ["crate_medium", "crate_small", "kettle", "juice", "stool", "mug"]:
 			top = .45
 		var caption: String = info[2]
+		var caption_at := where + Vector3(0, top, .50)
 		if scene == "books":
-			caption += "\n%s cover" % String(info[3]).capitalize()
-		item_labels[key] = word(caption, where + Vector3(0, top, .50), 19 if scene == "books" else (23 if available.size() > 3 else 29))
+			caption = "%s - %s" % [String(info[3]).capitalize(),caption]
+			caption_at.z += .18 if i % 2 == 0 else .54
+		var caption_size := 19 if scene == "books" else (23 if available.size() > 3 else 29)
+		var item_label := word(caption, caption_at, caption_size)
+		if scene == "books":
+			item_label.pixel_size = .0065
+		item_labels[key] = item_label
 	updated.emit(stage.prompt, placed.size(), slots.size())
 
 
