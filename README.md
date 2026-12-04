@@ -33,7 +33,7 @@ When the timer hits **1:00**, the library dims. The raccoon gets a tiny warm fla
 
 If the star is in your cart and you’ve met the goals, you leave automatically at closing. If your only remaining task is cleaning your paws or collecting a submitted worksheet, you can finish it after closing. The star still only counts as one room.
 
-Tasks in each room unlock in order. The star hunt opens after seven rooms, clean paws, and the printout. At that point, you can search packed rooms from the hallway.
+Tasks in each room unlock in order. Finish a room’s tasks to check its three hiding spots. You can revisit packed rooms from the hallway and pick up where you left off until you find the star.
 
 ## What I’m proud of
 

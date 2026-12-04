@@ -212,10 +212,11 @@ func test_rotation() -> void:
 			"Correct number of open task rooms with %d remaining" % remaining)
 		var id: String = night.open_rooms.find_key(true)
 		var running_work: Array = Night.ROOMS[id.unicode_at(0) - 65][3]
+		expect(not night.can_search_star(id), "An unfinished room cannot be searched")
 		for task: String in running_work:
 			night.mark_finished(task, id)
-		expect(not night.can_enter(id) and not night.available_at.has(id) and not night.can_visit_station(id),
-			"Packed rooms leave rotation before the star hunt")
+		expect(not night.can_enter(id) and not night.available_at.has(id) and night.can_visit_station(id),
+			"Packed rooms leave rotation and immediately allow a doorway search")
 		expect(not night.bookings(7.9).has(id) and night.bookings(.2).has(id),
 			"The packed-room visitor arrives around eight seconds")
 		night.bookings(40.0)
@@ -225,20 +226,22 @@ func test_rotation() -> void:
 
 func test_star_credit() -> void:
 	var missing := "G"
+	world.game.star_room = "H"
 	for row: Array in Night.ROOMS:
 		if row[0] != missing:
 			for task: String in row[3]:
 				world.game.mark_finished(task, row[0])
-	world.game.finished["paws"] = true
-	expect(not world.game.can_search_star(), "The star hunt stays locked while the printout is missing")
-	world.game.finished["printout"] = true
-	expect(world.game.room_count() == 7 and world.game.ending().is_empty(),
-		"Seven packed rooms and both services require the star")
 	var hiding_room: String = world.game.star_room
+	expect(world.game.can_search_star(hiding_room) and not world.game.can_search_star(missing),
+		"Search access is based on the room's tasks alone")
 	world.open_station(hiding_room)
 	world.open_task("star")
 	var hiding_spot: Vector3 = world.bench.to_global(Vector3(-2.55 + 2.53 * world.game.star_spot, .33, 0))
 	click(world.camera.unproject_position(hiding_spot))
+	expect(world.game.has_star and not world.game.can_search_star(hiding_room),
+		"The hunt ends when the player finds the star")
+	world.game.finished["paws"] = true
+	world.game.finished["printout"] = true
 	expect(world.game.has_star and world.game.room_count() == 7 and world.game.ending() == "full",
 		"Finding the star satisfies the room goal without inflating the packed-room count")
 	world.game.finished.erase("printout")

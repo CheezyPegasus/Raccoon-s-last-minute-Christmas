@@ -260,11 +260,11 @@ func can_enter(id: String) -> bool:
 
 
 func can_visit_station(id: String) -> bool:
-	return can_enter(id) or (room_complete(id) and can_search_star())
+	return can_enter(id) or can_search_star(id)
 
 
-func can_search_star() -> bool:
-	return not has_star and finished.has_all(["paws","printout"]) and room_count() >= ROOMS.size() - 1
+func can_search_star(id: String) -> bool:
+	return not has_star and open_rooms.has(id) and room_complete(id)
 
 
 func room_count() -> int:

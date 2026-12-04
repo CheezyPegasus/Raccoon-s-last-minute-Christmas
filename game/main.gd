@@ -921,6 +921,9 @@ func refresh_hud() -> void:
 		var card: Button = room_buttons[id]
 		card.text = "%s   %s  ·  %d/%d" % [id,state,done,row[3].size()]
 		card.tooltip_text = "%s — %s" % [row[1],row[2]]
+		if game.can_search_star(id):
+			card.tooltip_text += "\nStar search · %d/%d objects checked" % [
+				star_searched.get(id,{}).size(), Night.STAR_SPOT_COUNT]
 		card.disabled = closing or (state == "Packed" and not game.can_visit_station(id))
 	reception_button.text = "Paws clean ✓" if game.finished.has("paws") else "Front desk"
 	reception_button.disabled = closing and remaining_service_station() != "S"
@@ -1375,8 +1378,10 @@ func draw_desk() -> void:
 		if not done and item.disabled:
 			item.tooltip_text = "Finish this first: %s" % Night.TASKS[next_task]
 		desk_content.add_child(item)
-	if game.can_search_star():
-		desk_content.add_child(button("Look for the Christmas star",func(): open_task("star")))
+	if game.can_search_star(station):
+		var checked: int = star_searched.get(station,{}).size()
+		var search_label := "Look for the Christmas star · %d/%d" % [checked, Night.STAR_SPOT_COUNT]
+		desk_content.add_child(button(search_label,func(): open_task("star")))
 	desk_content.add_child(button("←  Hallway",back_out))
 
 
@@ -1392,7 +1397,7 @@ func draw_front_desk() -> void:
 
 func open_task(id: String) -> void:
 	if id == "star":
-		if not game.open_rooms.has(station) or not game.can_search_star():
+		if not game.can_search_star(station):
 			return
 	elif game.open_rooms.has(station) and id != game.next_room_task(station):
 		return

@@ -97,13 +97,14 @@ static func stages(id: String, run_seed := 0) -> Array:
 			order.wrong = "That snack isn’t on today’s list. There’s room for three."
 			result = [order]
 		"lining":
-			var pattern := LINERS.duplicate()
-			shuffle(pattern,rng)
+			var pieces := LINERS.duplicate()
+			shuffle(pieces,rng)
+			pieces.resize(4)
 			var slots: Array = []
-			for i in range(4):
-				var piece: Array = pattern[i]
+			for i in range(pieces.size()):
+				var piece: Array = pieces[i]
 				slots.append(["corner%d" % i, piece[2], [piece[0]]])
-			result = [stage("Fit the torn edges together. Two scraps won’t belong.", "lining", pattern, slots)]
+			result = [stage("Fit all four scraps together along their torn edges.", "lining", pieces, slots)]
 			result[0].wrong = "Check the torn edge where the papers meet."
 		"postcard":
 			var stamp: Array = STAMPS[("winter-postage/%d" % run_seed).hash() % STAMPS.size()]
