@@ -39,6 +39,8 @@ func take(name: String) -> void:
 
 
 func model_bounds(model: Node3D) -> AABB:
+	if model is MeshInstance3D:
+		return model.transform * model.get_aabb()
 	var bounds := AABB()
 	for mesh: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
 		var part: AABB = (model.get_parent().global_transform.affine_inverse() * mesh.global_transform) * mesh.get_aabb()
@@ -124,6 +126,14 @@ func drag(id: String, slot: String) -> void:
 		event.position = from.lerp(to,float(i)/7)
 		event.button_mask = MOUSE_BUTTON_MASK_LEFT
 		root.push_input(event,true)
+		if i == 4 and world.bench.held == id and world.bench.moved:
+			var bottom := model_bounds(source).position.y
+			var bench_space: Transform3D = world.bench.global_transform.affine_inverse()
+			for mesh: MeshInstance3D in world.bench.contents.find_children("*","MeshInstance3D",true,false):
+				if not mesh.is_visible_in_tree() or mesh == source or source.is_ancestor_of(mesh):
+					continue
+				var bounds: AABB = (bench_space * mesh.global_transform) * mesh.get_aabb()
+				check(bottom > bounds.end.y, "held %s clears the props in %s" % [id,world.bench.stage.scene])
 	mouse_button(to,false)
 
 
@@ -243,7 +253,7 @@ func packing(id: String) -> void:
 		if stage.scene == "parcel":
 			check(world.bench.item_types["pad"] == "parcel_tissue","parcel uses the folded tissue model")
 			await take("32-packing-tissue")
-		var gift_bounds := {}
+		var container_bounds := {}
 		for slot: Array in stage.slots:
 			var accepts: Array = slot[2] if slot.size() > 2 else [slot[0]]
 			for item: String in accepts:
@@ -255,25 +265,37 @@ func packing(id: String) -> void:
 						mouse_button(point,false)
 						fold_key(KEY_R)
 					var fitted_index: int = world.bench.contents.get_child_count()
+					if stage.scene == "parcel" and item == "letter":
+						var card: Node3D = world.bench.items[item]
+						var card_base := (model_bounds(card).position.y - card.position.y) / card.scale.y
+						check(world.bench.targets[slot[0]].y + card_base > container_bounds.pad.end.y,
+							"the holiday card rests above the tissue")
 					drag(item,slot[0])
-					if stage.scene == "gift_box":
+					if stage.scene in ["gift_box","parcel","satchel"] and world.bench.targets.has(slot[0]):
 						var fitted := world.bench.contents.get_child(fitted_index) as Node3D
 						var bounds := model_bounds(fitted)
-						bounds.position.y += world.bench.targets[item].y - fitted.position.y
-						gift_bounds[item] = bounds
+						bounds.position.y += world.bench.targets[slot[0]].y - fitted.position.y
+						container_bounds[item] = bounds
 						if not capture_dir.is_empty():
 							await create_timer(.30).timeout
-						await take("packing-gift-" + item)
+						await take("packing-%s-%s" % [stage.scene,item])
 					elif stage.scene == "nest":
 						if not capture_dir.is_empty():
 							await create_timer(.30).timeout
 						await take("packing-crate-" + item)
 					break
-		if gift_bounds.has_all(["pad","house","lid"]):
-			check(gift_bounds.pad.position.y > .285 and gift_bounds.pad.size.x < 2.36 and gift_bounds.pad.size.z < 1.59,
+		if stage.scene in ["gift_box","parcel"] and container_bounds.has("pad"):
+			check(container_bounds.pad.position.y > .285 and container_bounds.pad.size.x < 2.36 and container_bounds.pad.size.z < 1.59,
 				"the tissue seats inside the sides and above the carton floor")
-			check(gift_bounds.house.end.y < gift_bounds.lid.position.y and gift_bounds.lid.size.x > 2.61,
+		if container_bounds.has_all(["house","lid"]):
+			check(container_bounds.house.end.y < container_bounds.lid.position.y and container_bounds.lid.size.x > 2.61,
 				"the ceramic roof fits under a lid that covers the full rim")
+		if container_bounds.has_all(["scarf","beanie"]):
+			check(container_bounds.scarf.position.y >= .389 and container_bounds.beanie.position.y >= .389,
+				"both items rest above the satchel floor")
+			check(container_bounds.scarf.position.x > .795 and container_bounds.scarf.end.x < 1.767 and
+				container_bounds.beanie.position.x > 1.833 and container_bounds.beanie.end.x < 2.805,
+				"the scarf and beanie fit between the divider and the sides")
 	tick(.75 if id == "lantern" else .40)
 	check(world.game.finished.has(id),"finished mini-task "+id)
 
@@ -877,7 +899,7 @@ func run() -> void:
 	await take("13-mitten-pairs")
 	world.back_out()
 	packing("mittens")
-	packing("winter_bag")
+	await packing("winter_bag")
 	packing("lantern")
 	make_room_open("D")
 	move_to_room("D")

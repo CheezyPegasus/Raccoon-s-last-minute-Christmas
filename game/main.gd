@@ -1288,7 +1288,8 @@ func refresh_camera(delta: float) -> void:
 		look += Vector3(-.10,.24,-.39)
 	elif bench.visible:
 		look = bench.position+Vector3(0,.42,.02)
-		angle = Vector3(.0,7.52,3.92) if active_task == "lining" else Vector3(.42,6.50,5.15)
+		var packing_scene: String = bench.stage.get("scene","") if active_task != "star" else ""
+		angle = Vector3(.0,7.52,3.92) if packing_scene in ["gift_box","nest","lining","parcel","satchel"] else Vector3(.42,6.50,5.15)
 		zoom = 7.95
 		if active_task == "paws":
 			look = bench.position+Vector3(-.10,.50,.57)

@@ -38,9 +38,10 @@ const CRATE_HEIGHT := CRATE_SCALE * .53
 const MEDIUM_CRATE_Y := TABLE_Y + .134
 const SMALL_CRATE_Y := MEDIUM_CRATE_Y + .105
 const LINER_SURFACE_Y := SMALL_CRATE_Y + .063 * CRATE_HEIGHT + .006
-const LINER_DRAG_Y := .90
 const GIFT_LID_Y := TABLE_Y + .4235 * 2.04
-const PACKING_DRAG_Y := 1.06
+const TISSUE_Y := .271
+const TISSUE_HEIGHT_SCALE := .44
+const CARRY_CLEARANCE := .10
 const LINER_COLOR := {
 	"cream":Color("#e8d8b7"), "rose":Color("#c87c7d"), "blue":Color("#7799ad"),
 	"green":Color("#8bad84"), "kraft":Color("#a57654"), "lilac":Color("#ad9abd"),
@@ -69,6 +70,10 @@ var hover := ""
 var start_mouse := Vector2.ZERO
 var offset := Vector2.ZERO
 var moved := false
+var drag_height := 0.0
+var seating: Tween
+var seated_piece: Node3D
+var seated_y := 0.0
 var liner_pieces: Array[PackedVector2Array] = []
 var liner_slots: Dictionary[String, MeshInstance3D] = {}
 var craft: Craft
@@ -123,6 +128,7 @@ func prop(kind: String, at: Vector3, scale_factor := 1.0, parent: Node3D = null)
 func clear() -> void:
 	sounds.set_pouring(false)
 	worktop.show()
+	finish_seating()
 	if is_instance_valid(contents):
 		remove_child(contents)
 		contents.queue_free()
@@ -223,8 +229,8 @@ func open_job(id: String, draft: Dictionary, run_seed: int) -> void:
 			node = gift_lid(where, .52)
 		else:
 			node = prop(info[1],where,source_scale(scene,info[1]))
-			if scene == "gift_box" and key == "pad":
-				node.scale.y = .44
+			if scene in ["gift_box","parcel"] and key == "pad":
+				node.scale.y = TISSUE_HEIGHT_SCALE
 		node.rotation.y = layout.randf_range(-.31,.31)
 		if scene == "books":
 			node.rotation.y = -.08
@@ -302,7 +308,7 @@ func draw_scene(scene: String) -> void:
 			prop("mail_envelope",center+Vector3(-.34,.047,-1.18),1.54).rotation.y = -.16
 		"mail_trays":
 			for i in range(3):
-				prop("mail_tray",slot_position(scene,i,3)-Vector3.UP*.175,1.32)
+				prop("mail_tray",slot_position(scene,i,3)-Vector3.UP*.16,1.32)
 		"parcel":
 			prop("cardboard",center,2.04)
 		"mittens":
@@ -312,7 +318,7 @@ func draw_scene(scene: String) -> void:
 				prop(fixed_model,slot_position(scene,i,4)+Vector3(offset_x,0,0),1.03)
 		"satchel":
 			prop("satchel",center,1.74)
-			contents.add_child(mesh_box(center+Vector3(0,.17,.02),Vector3(.065,.27,1.08),Color("#b99776")))
+			contents.add_child(mesh_box(center+Vector3(0,.408,0),Vector3(.065,.274,1.07),Color("#b99776")))
 		"batteries":
 			prop("lantern",center+Vector3(.88,0,-.40),1.50)
 			contents.add_child(mesh_box(center+Vector3(-.28,.07,.22),Vector3(1.05,.12,1.22),Color("#39433b")))
@@ -334,26 +340,28 @@ func slot_position(scene: String, i: int, n: int) -> Vector3:
 				LINER_SURFACE_Y, center.z + (-.25 if i < 2 else .25))
 		"nest":
 			return Vector3(center.x,MEDIUM_CRATE_Y if i == 0 else SMALL_CRATE_Y,center.z)
-		"cardboard", "gift_book", "sleeve", "ornament":
+		"cardboard", "gift_book", "ornament":
 			return center + Vector3((i*2-1)*.51, .48 if scene == "cardboard" else .12, 0)
+		"sleeve":
+			return Vector3(center.x + (i*2-1)*.51,.495,center.z)
 		"cardboard_closed":
 			return center + Vector3(0,.83,0)
 		"coaster":
-			return center + Vector3(0,.061,0)
+			return Vector3(center.x,.236,center.z)
 		"thermos":
-			return center + Vector3(0,.975,0)
+			return Vector3(center.x,TABLE_Y + .667 * 1.55,center.z)
 		"gift_box":
-			return Vector3(center.x,[.271,.407,GIFT_LID_Y][i],center.z)
+			return Vector3(center.x,[TISSUE_Y,.407,GIFT_LID_Y][i],center.z)
 		"blanket", "gift_scarf":
 			return center + Vector3(0,.29+.24*i,0)
 		"books":
-			return center + Vector3(0,.23,0)
+			return Vector3(center.x,.333,center.z)
 		"ornament_joined":
 			return center + Vector3(0,.29,-.30)
 		"staple":
 			return center + Vector3(-.34,.17,-.40)
 		"pages", "jam":
-			return center + Vector3(0,.18+i*.04,.34)
+			return Vector3(center.x,.324+i*.035,center.z+.34)
 		"tin":
 			return center + [Vector3(-.83,.158,-.09),Vector3(.02,.158,.03),Vector3(.83,.158,-.09)][i]
 		"postcard":
@@ -361,16 +369,16 @@ func slot_position(scene: String, i: int, n: int) -> Vector3:
 		"mail_trays":
 			return center + [Vector3(-.62,.12,-.65),Vector3(.65,.12,-.65),Vector3(.02,.12,.72)][i]
 		"parcel":
-			return center + Vector3(0,[.081,.37][i],0)
+			return Vector3(center.x,TISSUE_Y if i == 0 else .472,center.z)
 		"mittens":
 			var pair_center: Vector3 = [Vector3(-.855,0,-.72),Vector3(.575,0,-.72),
 				Vector3(-.855,0,.64),Vector3(.575,0,.64)][i]
 			var target_side := .325 if String(stage.slots[i][3]).ends_with("_mate") else -.325
 			return center + pair_center + Vector3(target_side,0,0)
 		"satchel":
-			return center + Vector3(-.49 if i == 0 else .52,.15,0)
+			return Vector3(center.x + (-.49 if i == 0 else .52),.404,center.z)
 		"batteries":
-			return center + Vector3(-.28,.10,-.075+.58*i)
+			return center + Vector3(-.28,.073,-.075+.58*i)
 	return center + Vector3((float(i)-(n-1)*.5)*.75,0,0)
 
 
@@ -530,14 +538,16 @@ func draw_marker(key: String, at: Vector3, radius: float, title: String) -> void
 	node.position = at + Vector3.UP * .02
 	contents.add_child(node)
 	markers[key] = node
+	var caption: Label3D
 	if stage.scene in ["gift_box","parcel"]:
 		material.no_depth_test = true
 		material.albedo_color = FOCUS_COLOR
-		var caption := word(title,at+Vector3(0,.30,.69),25)
-		if caption != null:
-			node.set_meta("caption",caption)
+		caption = word(title,at+Vector3(0,.30,.69),25)
 	elif not title.is_empty() and stage.scene not in ["nest","pages","blanket","gift_box","gift_scarf","parcel","mittens"]:
-		word(title, at + Vector3(.0,.074,.49), 25)
+		var caption_size := 21 if stage.scene == "satchel" else 25
+		caption = word(title,at+Vector3(0,.074,.49),caption_size)
+	if caption != null:
+		node.set_meta("caption",caption)
 
 
 func fit_piece(slot: String, item: String, animate := false) -> void:
@@ -549,12 +559,10 @@ func fit_piece(slot: String, item: String, animate := false) -> void:
 		if info[0] != item:
 			continue
 		var where: Vector3 = targets[slot]
+		var carry_y := carry_plane() if animate else where.y
 		var base := 1.0
 		match String(stage.scene):
 			"cardboard": base = 1.47
-			"parcel":
-				if slot == "pad":
-					base = 1.21
 			"pages": base = 1.10
 			"postcard": base = 1.5 if slot == "stamp" else 1.0
 			"batteries": base = 1.63
@@ -565,8 +573,8 @@ func fit_piece(slot: String, item: String, animate := false) -> void:
 			node = gift_lid(where)
 		else:
 			node = prop(info[1], where, base)
-			if stage.scene == "gift_box" and slot == "pad":
-				node.scale.y = .44
+			if stage.scene in ["gift_box","parcel"] and slot == "pad":
+				node.scale.y = TISSUE_HEIGHT_SCALE
 		if stage.scene == "postcard" and slot == "address":
 			word(info[2],where+Vector3(0,.20,0),21)
 		if stage.scene == "pages":
@@ -577,11 +585,32 @@ func fit_piece(slot: String, item: String, animate := false) -> void:
 			node.rotation.y = -.13
 		if not animate:
 			return
-		node.position.y = PACKING_DRAG_Y if stage.scene in ["nest","gift_box"] else where.y + .12
-		var seating := node.create_tween()
-		var duration := .27 if stage.scene in ["nest","gift_box"] else .18
+		node.position.y = maxf(carry_y,where.y + CARRY_CLEARANCE)
+		seated_piece = node
+		seated_y = where.y
+		seating = node.create_tween()
+		var duration := clampf((node.position.y - where.y) * .36,.18,.29)
 		seating.tween_property(node,"position:y",where.y,duration).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		return
+
+
+func finish_seating() -> void:
+	if seating != null and seating.is_running():
+		seating.kill()
+		seated_piece.position.y = seated_y
+	seating = null
+	seated_piece = null
+
+
+func carry_plane(excluded: Node3D = null) -> float:
+	var top := .30
+	var to_bench := global_transform.affine_inverse()
+	for mesh: MeshInstance3D in contents.find_children("*","MeshInstance3D",true,false):
+		if not mesh.is_visible_in_tree() or mesh == excluded or (excluded != null and excluded.is_ancestor_of(mesh)):
+			continue
+		var bounds: AABB = (to_bench * mesh.global_transform) * mesh.get_aabb()
+		top = maxf(top,bounds.end.y)
+	return top + CARRY_CLEARANCE
 
 
 func nested_crate(kind: String, at: Vector3) -> Node3D:
@@ -776,20 +805,16 @@ func begin_drag(point: Vector2) -> void:
 func move_drag(point: Vector2) -> void:
 	if not moved and start_mouse.distance_to(point) < 6:
 		return
-	if not moved and DROP_SOUNDS.get(stage.scene) in ["cloth","paper"]:
-		sounds.hit(DROP_SOUNDS[stage.scene])
+	if not moved:
+		finish_seating()
+		drag_height = carry_plane(items[held])
+		if DROP_SOUNDS.get(stage.scene) in ["cloth","paper"]:
+			sounds.hit(DROP_SOUNDS[stage.scene])
 	moved = true
 	var target := nearest_target(point)
-	var height := .40
-	if stage.scene == "lining":
-		height = LINER_DRAG_Y
-	elif stage.scene in ["nest","gift_box"]:
-		height = PACKING_DRAG_Y
-	elif not target.is_empty():
-		height = targets[target].y + .18
-	var hit: Variant = project_mouse(point, height)
+	var hit: Variant = project_mouse(point, drag_height + .16)
 	if hit != null:
-		items[held].position = Vector3(hit.x+offset.x,height,hit.z+offset.y)
+		items[held].position = Vector3(hit.x+offset.x,drag_height,hit.z+offset.y)
 	if hover != target:
 		for key: String in markers:
 			markers[key].material_override.albedo_color = FOCUS_COLOR if key == target else DESTINATION_COLOR
@@ -830,6 +855,7 @@ func try_drop(item: String, slot: String) -> void:
 	if stage.scene == "batteries" and item_flipped[item] != (slot == "left"):
 		updated.emit("Turn the cell with R or the mouse wheel. Gold goes against +.",placed.size(),targets.size())
 		return
+	finish_seating()
 	placed[slot] = item
 	sounds.hit(ITEM_SOUNDS.get(item,DROP_SOUNDS.get(stage.scene,"thud")))
 	committed.emit()
