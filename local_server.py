@@ -21,7 +21,7 @@ for asset in (WEB / "art").glob("*"):
     content_type = {".webp": "image/webp", ".woff": "font/woff"}.get(asset.suffix)
     if content_type is not None:
         FILES[f"/art/{asset.name}"] = (f"art/{asset.name}", content_type)
-DEFAULT_RULES = (330, 22, 32, 6, 9, 14)
+DEFAULT_RULES = (330, 18, 30, 6, 9, 14)
 EVICTION_LINES = [
     "Hey, did you reserve this room? We’re up next.",
     "Hi. My study group’s outside. We need the table.",
@@ -112,10 +112,10 @@ def initialize(path):
         if "edition" not in {row["name"] for row in db.execute("PRAGMA table_info(runs)")}:
             db.execute("ALTER TABLE runs ADD COLUMN edition TEXT NOT NULL DEFAULT 'classic'")
         db.execute("INSERT OR IGNORE INTO rules VALUES (1, ?, ?, ?, ?, ?, ?)", DEFAULT_RULES)
-        db.execute("UPDATE rules SET duration = ?, open_min = 22, open_max = 32 WHERE id = 1 "
+        db.execute("UPDATE rules SET duration = ?, open_min = ?, open_max = ? WHERE id = 1 "
                    "AND ((duration = 450 AND open_min IN (22, 28) AND open_max = 39) "
-                   "OR (duration = 445 AND open_min = 22 AND open_max = 32)) "
-                   "AND warning = 6 AND print_min = 9 AND print_max = 14", (DEFAULT_RULES[0],))
+                   "OR (duration IN (330, 445) AND open_min = 22 AND open_max = 32)) "
+                   "AND warning = 6 AND print_min = 9 AND print_max = 14", DEFAULT_RULES[:3])
         db.executemany("INSERT OR IGNORE INTO eviction_lines VALUES (?, ?)",
                        enumerate(EVICTION_LINES, start=1))
         for index, (slope, intercept, *arrays) in enumerate(WORKSHEETS, start=1):

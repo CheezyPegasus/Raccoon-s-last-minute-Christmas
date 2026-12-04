@@ -960,19 +960,38 @@ func run() -> void:
 		await create_timer(.30).timeout
 	var control := Night.new(473,world.bank)
 	var repeated := Night.new(473,world.bank)
-	check(control.rules.open_min == 22 and control.rules.open_max == 32 and control.available_at.A >= 22,
-		"initial room bookings use the shorter window")
+	check(control.rules.open_min == 18 and control.rules.open_max == 30,
+		"room bookings use the shorter window")
+	var opening_orders := {}
+	for seed_value in range(24):
+		var opening := Night.new(seed_value,world.bank)
+		check(opening.available_at.values().all(func(due): return due >= 18 and due <= 30),
+			"both starting rooms use the full booking range")
+		opening_orders[signf(opening.available_at.A - opening.available_at.F)] = true
+	check(opening_orders.has(-1.0) and opening_orders.has(1.0),
+		"either starting room can be booked first")
 	check(control.rules.duration == 330, "the night timer starts at five minutes and thirty seconds")
 	var older_bank: Dictionary = world.bank.duplicate(true)
 	older_bank.rules.duration = 445
-	check(Night.new(473,older_bank).rules.duration == 330, "older rule sets respect the shorter maximum")
-	check(control.visit_window("D") == 62.0,
-		"the worksheet keeps its longer visit window")
-	var ordered_windows: Array[float] = []
-	for id: String in ["E","A","F","H","C","G","B"]:
-		ordered_windows.append(control.visit_window(id))
-	check(ordered_windows == [23.0,26.0,29.0,32.0,36.0,36.0,41.0],
-		"easier rooms have more eviction protection, with C and G tied")
+	older_bank.rules.open_min = 22
+	older_bank.rules.open_max = 32
+	var updated_rules: Dictionary = Night.new(473,older_bank).rules
+	check(updated_rules.duration == 330 and updated_rules.open_min == 18 and updated_rules.open_max == 30,
+		"older default rule sets respect the new timing")
+	var room_durations := {"D":Vector2(56,60),"E":Vector2(20,24),"A":Vector2(23,27),
+		"F":Vector2(26,30),"H":Vector2(29,33),"C":Vector2(33,37),"G":Vector2(33,37),"B":Vector2(38,42)}
+	for id: String in room_durations:
+		var observed := {}
+		var limits: Vector2 = room_durations[id]
+		for attempt in range(24):
+			var duration := control.visit_window(id)
+			check(duration >= limits.x and duration <= limits.y,"Room %s respects its grace bounds" % id)
+			observed[duration] = true
+		check(observed.size() > 1,"Room %s varies its grace period between visits" % id)
+	var resumed_timing := Night.new(473,world.bank)
+	resumed_timing.restore(control.checkpoint().duplicate(true))
+	check(control.visit_window("D") == resumed_timing.visit_window("D"),
+		"resuming a night preserves the visit timing sequence")
 	check(control.ending().is_empty(),"the front exit stays locked on a new run")
 	control.has_star = true
 	check(control.ending().is_empty(),"a star cannot substitute for the core objectives")

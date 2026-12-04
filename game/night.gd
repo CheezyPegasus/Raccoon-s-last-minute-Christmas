@@ -25,9 +25,11 @@ const TASKS = {
 }
 const STAR_SPOT_COUNT := 3
 const MAX_NIGHT_SECONDS := 330
-const MAX_OCCUPIED_SECONDS := 40.0
-# Tighter tasks get less spare time. D needs a longer absolute floor for the worksheet.
-const VISIT_SECONDS := {"D":62.0, "E":23.0, "A":26.0, "F":29.0,
+const MAX_OCCUPIED_SECONDS := 36.0
+const VISIT_EARLY_SECONDS := 3
+const VISIT_LATE_SECONDS := 1
+# Tighter tasks get less spare time. D gets a longer window for the worksheet.
+const VISIT_SECONDS := {"D":59.0, "E":23.0, "A":26.0, "F":29.0,
 	"H":32.0, "C":36.0, "G":36.0, "B":41.0}
 const PACKED_ARRIVAL_SECONDS := 8.0
 
@@ -47,6 +49,7 @@ var star_spot: int
 var has_star := false
 var evictions := 0
 var layout_rng := RandomNumberGenerator.new()
+var visit_rng := RandomNumberGenerator.new()
 var dialogue_rng := RandomNumberGenerator.new()
 var star_rng := RandomNumberGenerator.new()
 var last_line := ""
@@ -58,20 +61,22 @@ var printer_at := INF
 func _init(the_seed: int, bank: Dictionary) -> void:
 	run_seed = the_seed
 	layout_rng.seed = the_seed ^ 0x41a23d73
+	visit_rng.seed = the_seed ^ 0x520f1bcd
 	dialogue_rng.seed = the_seed ^ 0x93ab2943
 	star_rng.seed = the_seed ^ 0xb76cde01
 	rules = bank.rules.duplicate()
 	rules.duration = mini(int(rules.duration), MAX_NIGHT_SECONDS)
-	# Older local servers and checkpoints supplied a wider default booking window.
-	if int(rules.open_max) == 39 and int(rules.open_min) in [22, 28]:
-		rules.open_min = 22
-		rules.open_max = 32
+	# Update older default windows while preserving custom server settings.
+	var old_window := Vector2i(int(rules.open_min), int(rules.open_max))
+	if old_window in [Vector2i(22,32),Vector2i(22,39),Vector2i(28,39)]:
+		rules.open_min = 18
+		rules.open_max = 30
 	dialogue = bank.dialogue
 	worksheet = bank.worksheet if bank.has("worksheet") else bank.worksheets[the_seed % bank.worksheets.size()]
 	star_room = ROOMS[star_rng.randi_range(0, ROOMS.size() - 1)][0]
 	star_spot = star_rng.randi_range(0, STAR_SPOT_COUNT - 1)
-	available_at = {"A": layout_rng.randi_range(int(rules.open_min), int(rules.open_min) + 3),
-		"F": layout_rng.randi_range(int(rules.open_max) - 3, int(rules.open_max))}
+	available_at = {"A": layout_rng.randi_range(int(rules.open_min), int(rules.open_max)),
+		"F": layout_rng.randi_range(int(rules.open_min), int(rules.open_max))}
 	var occupied: Array[String] = []
 	for row: Array in ROOMS:
 		var id: String = row[0]
@@ -85,12 +90,12 @@ func _init(the_seed: int, bank: Dictionary) -> void:
 		var id := occupied[other]
 		occupied[other] = occupied[i]
 		occupied[i] = id
-		closed_since[id] = -5.0 * i
+		closed_since[id] = -5.0 * i - layout_rng.randi_range(0,2)
 	sheet = {"part": 0, "entries": {}, "graph": {}, "checked": {}}
 
 
 func visit_window(room_id: String) -> float:
-	return VISIT_SECONDS[room_id]
+	return VISIT_SECONDS[room_id] + visit_rng.randi_range(-VISIT_EARLY_SECONDS, VISIT_LATE_SECONDS)
 
 
 func bookings(delta: float, protected_room := "", protected_until := 0.0) -> Array[String]:
@@ -208,7 +213,7 @@ func checkpoint() -> Dictionary:
 		"progress":progress,"finished":finished,"sheet":sheet,"printer":printer,
 		"printer_at":printer_at,"star":has_star,"last_line":last_line,
 		"star_room":star_room,"star_spot":star_spot,"evictions":evictions,
-		"layout_state":layout_rng.state,"dialogue_state":dialogue_rng.state}
+		"layout_state":layout_rng.state,"visit_state":visit_rng.state,"dialogue_state":dialogue_rng.state}
 
 
 func restore(snapshot: Dictionary) -> void:
@@ -227,6 +232,7 @@ func restore(snapshot: Dictionary) -> void:
 	evictions = snapshot.get("evictions", 0)
 	last_line = snapshot.last_line
 	layout_rng.state = snapshot.layout_state
+	visit_rng.state = snapshot.get("visit_state", visit_rng.state)
 	packed_bookings = snapshot.get("packed_bookings",{})
 	for booking: Dictionary in packed_bookings.values():
 		if not booking.occupied:
