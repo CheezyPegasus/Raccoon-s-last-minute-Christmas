@@ -33,8 +33,14 @@ const Folding = preload("res://game/folding.gd")
 const Craft = preload("res://game/craft.gd")
 const Washing = preload("res://game/washing.gd")
 const LINER_SHADER = preload("res://game/lining.gdshader")
-const LINER_SURFACE_Y := .466
+const CRATE_SCALE := 2.42
+const CRATE_HEIGHT := CRATE_SCALE * .53
+const MEDIUM_CRATE_Y := TABLE_Y + .134
+const SMALL_CRATE_Y := MEDIUM_CRATE_Y + .105
+const LINER_SURFACE_Y := SMALL_CRATE_Y + .063 * CRATE_HEIGHT + .006
 const LINER_DRAG_Y := .90
+const GIFT_LID_Y := TABLE_Y + .4235 * 2.04
+const PACKING_DRAG_Y := 1.06
 const LINER_COLOR := {
 	"cream":Color("#e8d8b7"), "rose":Color("#c87c7d"), "blue":Color("#7799ad"),
 	"green":Color("#8bad84"), "kraft":Color("#a57654"), "lilac":Color("#ad9abd"),
@@ -210,7 +216,15 @@ func open_job(id: String, draft: Dictionary, run_seed: int) -> void:
 			where += Vector3(layout.randf_range(-.095,.095),0,layout.randf_range(-.12,.12))
 		item_home[key] = where
 		item_types[key] = info[1]
-		var node := loose_liner(key,where) if scene == "lining" else prop(info[1],where,source_scale(scene,info[1]))
+		var node: Node3D
+		if scene == "lining":
+			node = loose_liner(key,where)
+		elif scene == "gift_box" and key == "lid":
+			node = gift_lid(where, .52)
+		else:
+			node = prop(info[1],where,source_scale(scene,info[1]))
+			if scene == "gift_box" and key == "pad":
+				node.scale.y = .44
 		node.rotation.y = layout.randf_range(-.31,.31)
 		if scene == "books":
 			node.rotation.y = -.08
@@ -238,11 +252,11 @@ func draw_scene(scene: String) -> void:
 	var center := Vector3(1.80, TABLE_Y, -.05)
 	match scene:
 		"nest":
-			prop("crate", center, 2.42)
+			nested_crate("crate",center)
 		"lining":
-			prop("crate", center, 2.42).scale.y *= .53
-			prop("crate_medium", center + Vector3(0,.146,0), 2.42).scale.y *= .53
-			prop("crate_small", center + Vector3(0,.257,0), 2.42).scale.y *= .53
+			nested_crate("crate",center)
+			nested_crate("crate_medium",Vector3(center.x,MEDIUM_CRATE_Y,center.z))
+			nested_crate("crate_small",Vector3(center.x,SMALL_CRATE_Y,center.z))
 		"cardboard", "cardboard_closed", "gift_box":
 			prop("cardboard", center, 2.04)
 			if scene == "cardboard_closed":
@@ -319,7 +333,7 @@ func slot_position(scene: String, i: int, n: int) -> Vector3:
 			return Vector3(center.x + (-.37 if i % 2 == 0 else .37),
 				LINER_SURFACE_Y, center.z + (-.25 if i < 2 else .25))
 		"nest":
-			return center + Vector3(0, .09+.21*i, 0)
+			return Vector3(center.x,MEDIUM_CRATE_Y if i == 0 else SMALL_CRATE_Y,center.z)
 		"cardboard", "gift_book", "sleeve", "ornament":
 			return center + Vector3((i*2-1)*.51, .48 if scene == "cardboard" else .12, 0)
 		"cardboard_closed":
@@ -329,7 +343,7 @@ func slot_position(scene: String, i: int, n: int) -> Vector3:
 		"thermos":
 			return center + Vector3(0,.975,0)
 		"gift_box":
-			return center + Vector3(0,[.085,.31,.86][i],0)
+			return Vector3(center.x,[.271,.407,GIFT_LID_Y][i],center.z)
 		"blanket", "gift_scarf":
 			return center + Vector3(0,.29+.24*i,0)
 		"books":
@@ -382,10 +396,10 @@ func reversed_edge(edge: PackedVector2Array) -> PackedVector2Array:
 func lining_pattern(run_seed: int) -> Array[PackedVector2Array]:
 	var paper := RandomNumberGenerator.new()
 	paper.seed = run_seed ^ 0x59be2
-	var tl := Vector2(-.746,-.49)
-	var top_right := Vector2(.746,-.49)
-	var bl := Vector2(-.746,.49)
-	var br := Vector2(.746,.49)
+	var tl := Vector2(-.662,-.49)
+	var top_right := Vector2(.662,-.49)
+	var bl := Vector2(-.662,.49)
+	var br := Vector2(.662,.49)
 	var top := Vector2(paper.randf_range(-.12,.12),tl.y)
 	var bottom := Vector2(paper.randf_range(-.12,.12),bl.y)
 	var left := Vector2(tl.x,paper.randf_range(-.08,.08))
@@ -526,7 +540,7 @@ func draw_marker(key: String, at: Vector3, radius: float, title: String) -> void
 		word(title, at + Vector3(.0,.074,.49), 25)
 
 
-func fit_piece(slot: String, item: String) -> void:
+func fit_piece(slot: String, item: String, animate := false) -> void:
 	if stage.scene == "lining":
 		liner_slots[slot].material_override = liner_material(item,false)
 		return
@@ -537,20 +551,22 @@ func fit_piece(slot: String, item: String) -> void:
 		var where: Vector3 = targets[slot]
 		var base := 1.0
 		match String(stage.scene):
-			"nest": base = 2.42
 			"cardboard": base = 1.47
-			"gift_box", "parcel":
+			"parcel":
 				if slot == "pad":
 					base = 1.21
 			"pages": base = 1.10
 			"postcard": base = 1.5 if slot == "stamp" else 1.0
 			"batteries": base = 1.63
 		var node: Node3D
-		if stage.scene == "gift_box" and slot == "lid":
-			node = mesh_box(where,Vector3(2.57,.095,1.75),Color("#718f77"))
-			contents.add_child(node)
+		if stage.scene == "nest":
+			node = nested_crate(info[1],where)
+		elif stage.scene == "gift_box" and slot == "lid":
+			node = gift_lid(where)
 		else:
 			node = prop(info[1], where, base)
+			if stage.scene == "gift_box" and slot == "pad":
+				node.scale.y = .44
 		if stage.scene == "postcard" and slot == "address":
 			word(info[2],where+Vector3(0,.20,0),21)
 		if stage.scene == "pages":
@@ -559,10 +575,30 @@ func fit_piece(slot: String, item: String) -> void:
 			node.rotation.y = PI if slot == "left" else 0.0
 		elif stage.scene == "postcard" and slot == "stamp":
 			node.rotation.y = -.13
-		node.position.y += .12
+		if not animate:
+			return
+		node.position.y = PACKING_DRAG_Y if stage.scene in ["nest","gift_box"] else where.y + .12
 		var seating := node.create_tween()
-		seating.tween_property(node,"position:y",where.y,.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		var duration := .27 if stage.scene in ["nest","gift_box"] else .18
+		seating.tween_property(node,"position:y",where.y,duration).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		return
+
+
+func nested_crate(kind: String, at: Vector3) -> Node3D:
+	var crate := prop(kind,at,CRATE_SCALE)
+	# Leave a gap between the outer faces and the receiving crate's corner posts.
+	var width := {"crate_medium":.97,"crate_small":.94}.get(kind,1.0) as float
+	crate.scale = Vector3(CRATE_SCALE * width,CRATE_HEIGHT,CRATE_SCALE * width)
+	return crate
+
+
+func gift_lid(at: Vector3, width := 1.0) -> Node3D:
+	var lid := prop("gift",at)
+	lid.get_node("Gift box").free()
+	for part: Node3D in lid.get_children():
+		part.position.y -= .344
+	lid.scale = Vector3(3.78 * width,.84,2.92 * width)
+	return lid
 
 
 func slot_enabled(key: String) -> bool:
@@ -747,6 +783,8 @@ func move_drag(point: Vector2) -> void:
 	var height := .40
 	if stage.scene == "lining":
 		height = LINER_DRAG_Y
+	elif stage.scene in ["nest","gift_box"]:
+		height = PACKING_DRAG_Y
 	elif not target.is_empty():
 		height = targets[target].y + .18
 	var hit: Variant = project_mouse(point, height)
@@ -805,7 +843,7 @@ func try_drop(item: String, slot: String) -> void:
 		marker.hide()
 		if marker.has_meta("caption"):
 			marker.get_meta("caption").hide()
-	fit_piece(slot, item)
+	fit_piece(slot, item, true)
 	if placed.size() == targets.size():
 		updated.emit(stage.prompt, placed.size(), targets.size())
 		completed.emit()

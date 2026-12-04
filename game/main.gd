@@ -22,7 +22,7 @@ const GREEN := Color("#203a36")
 const INK := Color("#17302f")
 const ROSE := Color("#ac665d")
 const MAIN_LOOK := Vector3(3.27, .33, 0)
-const MAIN_ANGLE := Vector3(2.55, 26.0, 16.0)
+const MAIN_ANGLE := Vector3(2.55, 26.0, 13.2)
 const MAIN_ZOOM := 26.5
 const ROOM_X := [-7.40, -.25, 6.90, 14.05]
 const ROOM_ORDER := "ABCGDEFH"
@@ -41,7 +41,9 @@ const CARGO := {
 	"printout":["paper",.50],
 }
 const CART_PARK_LINE := .74
+const FRONT_CART_PARK_LINE := .13
 const HALL_LANE := 1.23
+const FRONT_HALL_LANE := .48
 const VISITOR_ARRIVAL_TIME := .76
 const SCUTTLE_TIME := .55
 const SCUTTLE_SPEED := 8.5
@@ -1045,7 +1047,7 @@ func head_to(id: String) -> void:
 	destination = id
 	var target: Vector3 = points[id]
 	if game.open_rooms.has(id) and game.room_complete(id):
-		target.z = signf(target.z)*.88
+		target.z = FRONT_HALL_LANE - .06 if target.z > 0.0 else -.88
 	var from := zone(player.position)
 	if from != id and not from.is_empty():
 		append_room_exit(from)
@@ -1057,6 +1059,10 @@ func head_to(id: String) -> void:
 
 func add_obstacle(center: Vector2, size: Vector2) -> void:
 	furniture.append(Rect2(center-size*.5,size).grow(BODY_RADIUS))
+
+
+func hall_edge(z: float) -> float:
+	return FRONT_HALL_LANE if z > 0.0 else HALL_LANE
 
 
 func walkable(at: Vector3, before: Vector3) -> bool:
@@ -1076,7 +1082,8 @@ func walkable(at: Vector3, before: Vector3) -> bool:
 	var into := zone(at)
 	if into == "P" and not game.sheet.has("sent"):
 		return false
-	if depth >= HALL_LANE and depth < 2.42:
+	# Leave space on the camera-facing side for the projected roof and the player's paws.
+	if depth >= hall_edge(at.z) and depth < 2.42:
 		for id: String in points:
 			if signf(points[id].z) != signf(at.z):
 				continue
@@ -1146,7 +1153,7 @@ func walking(delta: float) -> void:
 	var move: Vector3 = player.position-before
 	if move.length_squared() > .00001:
 		room = zone(player.position)
-		if absf(player.position.z) < HALL_LANE:
+		if absf(player.position.z) < hall_edge(player.position.z):
 			visit_room = ""
 		elif game.open_rooms.has(room) and room != visit_room and game.can_enter(room):
 			visit_room = room
@@ -1163,21 +1170,23 @@ func walking(delta: float) -> void:
 
 
 func update_cart(motion: Vector3) -> void:
-	var position_in_hall := absf(player.position.z) <= CART_PARK_LINE
-	var along_hall := absf(player.position.z) < HALL_LANE and absf(motion.x) > absf(motion.z)
+	var edge := hall_edge(player.position.z)
+	var position_in_hall := absf(player.position.z) <= minf(edge, CART_PARK_LINE)
+	var along_hall := absf(player.position.z) < edge and absf(motion.x) > absf(motion.z)
 	if position_in_hall or along_hall:
 		cart_parked = ""
 		if absf(motion.x) > .012:
 			cart_side = -signf(motion.x)
 		cart.position = Vector3(player.position.x + cart_side*CART_CLEARANCE,.025,
-			clampf(player.position.z,-CART_PARK_LINE,CART_PARK_LINE))
+			clampf(player.position.z,-CART_PARK_LINE,FRONT_CART_PARK_LINE))
 		cart.rotation.y = -cart_side*PI*.5
 	elif cart_parked.is_empty():
 		for id: String in points:
 			var point: Vector3 = points[id]
 			if signf(player.position.z) == signf(point.z) and absf(player.position.x-point.x) < .95:
 				cart_parked = id
-				cart.position = Vector3(point.x + cart_side*CART_CLEARANCE,.025,signf(point.z)*CART_PARK_LINE)
+				cart.position = Vector3(point.x + cart_side*CART_CLEARANCE,.025,
+					FRONT_CART_PARK_LINE if point.z > 0.0 else -CART_PARK_LINE)
 				break
 	towing_grip.visible = cart_parked.is_empty()
 
@@ -1186,13 +1195,17 @@ func refresh_cargo() -> void:
 	for id: String in game.finished:
 		if packed_nodes.has(id) or not CARGO.has(id):
 			continue
-		var index := packed_nodes.size() - int(packed_nodes.has("star"))
+		var index := packed_nodes.size() - int(packed_nodes.has("star")) - int(packed_nodes.has("blanket"))
 		var shelf: float = [1.065,.675,.275][mini(floori(index/7.0),2)]
 		var slot := index%7
 		var place := Vector3(-.191 if slot%2 == 0 else .185,shelf,-.452+.284*floorf(slot/2.0))
 		var model: Array = CARGO[id]
+		# The folded blanket spans both columns at the back of the lower shelf.
+		if id == "blanket":
+			place = Vector3(0,.275,.35)
 		var packed: Node3D = bench.prop(model[0],place,model[1],cargo)
-		packed.rotation.y = -.13 if slot%2 == 0 else .19
+		if id != "blanket":
+			packed.rotation.y = -.13 if slot%2 == 0 else .19
 		packed_nodes[id] = packed
 		match id:
 			"ornament":

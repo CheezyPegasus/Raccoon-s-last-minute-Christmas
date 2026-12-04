@@ -38,6 +38,14 @@ func take(name: String) -> void:
 		check(frame.save_png(capture_dir.path_join(name+".png")) == OK,"saved "+name)
 
 
+func model_bounds(model: Node3D) -> AABB:
+	var bounds := AABB()
+	for mesh: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
+		var part: AABB = (model.get_parent().global_transform.affine_inverse() * mesh.global_transform) * mesh.get_aabb()
+		bounds = bounds.merge(part) if bounds.has_volume() else part
+	return bounds
+
+
 func check_ending_alignment() -> void:
 	var text: Rect2 = world.cover_panel.get_rect()
 	var art: Rect2 = world.ending_art.get_rect()
@@ -225,6 +233,7 @@ func packing(id: String) -> void:
 		if stage.scene == "parcel":
 			check(world.bench.item_types["pad"] == "parcel_tissue","parcel uses the folded tissue model")
 			await take("32-packing-tissue")
+		var gift_bounds := {}
 		for slot: Array in stage.slots:
 			var accepts: Array = slot[2] if slot.size() > 2 else [slot[0]]
 			for item: String in accepts:
@@ -235,8 +244,26 @@ func packing(id: String) -> void:
 						mouse_button(point,true)
 						mouse_button(point,false)
 						fold_key(KEY_R)
+					var fitted_index: int = world.bench.contents.get_child_count()
 					drag(item,slot[0])
+					if stage.scene == "gift_box":
+						var fitted := world.bench.contents.get_child(fitted_index) as Node3D
+						var bounds := model_bounds(fitted)
+						bounds.position.y += world.bench.targets[item].y - fitted.position.y
+						gift_bounds[item] = bounds
+						if not capture_dir.is_empty():
+							await create_timer(.30).timeout
+						await take("packing-gift-" + item)
+					elif stage.scene == "nest":
+						if not capture_dir.is_empty():
+							await create_timer(.30).timeout
+						await take("packing-crate-" + item)
 					break
+		if gift_bounds.has_all(["pad","house","lid"]):
+			check(gift_bounds.pad.position.y > .285 and gift_bounds.pad.size.x < 2.36 and gift_bounds.pad.size.z < 1.59,
+				"the tissue seats inside the sides and above the carton floor")
+			check(gift_bounds.house.end.y < gift_bounds.lid.position.y and gift_bounds.lid.size.x > 2.61,
+				"the ceramic roof fits under a lid that covers the full rim")
 	tick(.75 if id == "lantern" else .40)
 	check(world.game.finished.has(id),"finished mini-task "+id)
 
@@ -374,11 +401,19 @@ func run() -> void:
 	world.open_task("star")
 	check(not world.bench.visible and button_named("Look for the Christmas star") == null,
 		"skipping a task directly and searching before the finale are both blocked")
-	packing("crates")
+	await packing("crates")
 	check(world.bench.sounds.feedback_player == null,"a subtask does not play the room completion cue")
 	press(Night.TASKS.lining)
 	check(world.bench.visible,"lining scene visible")
 	check(world.bench.items.size() == 6,"the crate starts with six loose scraps")
+	var crate_bounds: Array[AABB] = []
+	for name: String in ["crate","crate_medium","crate_small"]:
+		crate_bounds.append(model_bounds(world.bench.contents.get_node(name)))
+	for i in range(1,crate_bounds.size()):
+		check(crate_bounds[i].position.y > crate_bounds[i-1].position.y and
+			crate_bounds[i].end.y < crate_bounds[i-1].end.y and
+			crate_bounds[i].size.x < crate_bounds[i-1].size.x and crate_bounds[i].size.z < crate_bounds[i-1].size.z,
+			"the nested crate has a raised base, a smaller footprint and its own rim")
 	check(world.task_raccoon.texture == RaccoonPlayer.TEXTURES.tucked, "Bench uses the tucked-paws pose")
 	var lining: Dictionary = Jobs.stages("lining",world.game.run_seed)[0]
 	var first_guide: MeshInstance3D = world.bench.liner_slots.corner0
@@ -456,6 +491,19 @@ func run() -> void:
 	check(not world.player.sprite.no_depth_test and absf(world.player.position.z) < .40,
 		"eviction lands the raccoon clear of the door and restores world depth")
 	await take("37-after-eviction")
+	Input.action_press("down")
+	Input.action_press("right")
+	tick(.37)
+	Input.action_release("down")
+	Input.action_release("right")
+	var paws: Vector2 = world.camera.unproject_position(world.player.global_position)
+	var roof_ray: Variant = Plane(Vector3.UP,2.325).intersects_ray(
+		world.camera.project_ray_origin(paws),world.camera.project_ray_normal(paws))
+	check(world.player.position.z < world.FRONT_HALL_LANE and roof_ray != null and roof_ray.z < 2.0,
+		"diagonal movement after eviction keeps the paws in front of the restored roof")
+	check(world.room_roofs.F.visible and not world.speaker.sprite.no_depth_test,
+		"the occupied room stays visible and the visitor stays below the glass")
+	await take("37a-walking-after-eviction")
 	if not capture_dir.is_empty():
 		world.room_roofs.F.hide()
 		await take("39-seated-uncovered")
@@ -475,6 +523,12 @@ func run() -> void:
 	await take("15-lining-complete")
 	tick(.40)
 	await packing("blanket")
+	var blanket := model_bounds(world.packed_nodes.blanket)
+	check(blanket.position.y >= .273 and blanket.end.y < .59 and
+		blanket.position.x > -.41 and blanket.end.x < .41 and
+		blanket.position.z > -.58 and blanket.end.z < .58,
+		"the cart blanket rests above the lower shelf and inside its rails")
+	await take("packing-blanket-cart")
 	check(world.game.room_count()==1,"three F mini-tasks make one room objective")
 	check(world.bench.sounds.feedback_player.stream.resource_path.ends_with("packed.wav"),
 		"the completion cue plays when the room is fully packed")
@@ -871,7 +925,9 @@ func run() -> void:
 		mouse_button(empty_spot,true)
 		mouse_button(empty_spot,false)
 	check(not world.game.has_star,"rooms without the star remain empty after searching every spot")
-	await create_timer(.48).timeout
+	# Timers fire before node tweens. Give the return animation its own frame to settle.
+	await create_timer(.54).timeout
+	await process_frame
 	for object: Node3D in world.bench.search_models:
 		check(is_zero_approx(object.rotation.x) and is_equal_approx(object.position.y,.18),
 			"checked objects return flush to the table after being put down")
