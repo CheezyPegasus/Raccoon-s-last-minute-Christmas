@@ -33,6 +33,8 @@ const Folding = preload("res://game/folding.gd")
 const Craft = preload("res://game/craft.gd")
 const Washing = preload("res://game/washing.gd")
 const LINER_SHADER = preload("res://game/lining.gdshader")
+const LINER_SURFACE_Y := .466
+const LINER_DRAG_Y := .90
 const LINER_COLOR := {
 	"cream":Color("#e8d8b7"), "rose":Color("#c87c7d"), "blue":Color("#7799ad"),
 	"green":Color("#8bad84"), "kraft":Color("#a57654"), "lilac":Color("#ad9abd"),
@@ -62,6 +64,7 @@ var start_mouse := Vector2.ZERO
 var offset := Vector2.ZERO
 var moved := false
 var liner_pieces: Array[PackedVector2Array] = []
+var liner_slots: Dictionary[String, MeshInstance3D] = {}
 var craft: Craft
 var folding: Folding
 var washing: Washing
@@ -127,6 +130,7 @@ func clear() -> void:
 	item_types.clear()
 	item_labels.clear()
 	item_flipped.clear()
+	liner_slots.clear()
 	search_models.clear()
 	search_labels.clear()
 	revealed_star = null
@@ -184,9 +188,12 @@ func open_job(id: String, draft: Dictionary, run_seed: int) -> void:
 		var key: String = info[0]
 		var where := slot_position(scene, i, slots.size())
 		targets[key] = where
-		if placed.has(key):
+		if scene == "lining":
+			# The guide and the fitted scrap share one flat mesh at the bottom of the crate.
+			liner_slots[key] = liner_mesh(i,where,info[2][0],not placed.has(key))
+		elif placed.has(key):
 			fit_piece(key, placed[key])
-		elif scene != "lining":
+		else:
 			draw_marker(key, where, get_slot_radius(scene), str(info[1]))
 	var available: Array = stage.items
 	var layout := RandomNumberGenerator.new()
@@ -215,6 +222,8 @@ func open_job(id: String, draft: Dictionary, run_seed: int) -> void:
 		if info[1] in ["crate_medium", "crate_small", "kettle", "juice", "stool", "mug"]:
 			top = .45
 		var caption: String = info[2]
+		if scene == "books":
+			caption += "\n%s cover" % String(info[3]).capitalize()
 		item_labels[key] = word(caption, where + Vector3(0, top, .50), 19 if scene == "books" else (23 if available.size() > 3 else 29))
 	updated.emit(stage.prompt, placed.size(), slots.size())
 
@@ -228,10 +237,6 @@ func draw_scene(scene: String) -> void:
 			prop("crate", center, 2.42).scale.y *= .53
 			prop("crate_medium", center + Vector3(0,.146,0), 2.42).scale.y *= .53
 			prop("crate_small", center + Vector3(0,.257,0), 2.42).scale.y *= .53
-			for i in range(stage.slots.size()):
-				var scrap: String = stage.slots[i][2][0]
-				var ghost := slot_position(scene,i,4) - Vector3.UP*.009
-				liner_mesh(i,ghost,scrap,true)
 		"cardboard", "cardboard_closed", "gift_box":
 			prop("cardboard", center, 2.04)
 			if scene == "cardboard_closed":
@@ -305,7 +310,8 @@ func slot_position(scene: String, i: int, n: int) -> Vector3:
 	var center := Vector3(1.80, TABLE_Y + .06, -.05)
 	match scene:
 		"lining":
-			return center + Vector3(-.37 if i % 2 == 0 else .37, .297, -.25 if i < 2 else .25)
+			return Vector3(center.x + (-.37 if i % 2 == 0 else .37),
+				LINER_SURFACE_Y, center.z + (-.25 if i < 2 else .25))
 		"nest":
 			return center + Vector3(0, .09+.21*i, 0)
 		"cardboard", "gift_book", "sleeve", "ornament":
@@ -421,15 +427,26 @@ func liner_mesh(index: int, where: Vector3, item: String, guide := false, loose 
 		surface.add_vertex(Vector3(point.x,curl,point.y))
 	var node := MeshInstance3D.new()
 	node.mesh = surface.commit()
-	var material := ShaderMaterial.new()
-	material.shader = LINER_SHADER
-	material.set_shader_parameter("paper_ink",LINER_COLOR[item])
-	material.set_shader_parameter("guide",guide)
-	node.material_override = material
+	node.material_override = liner_material(item,guide)
 	node.position = where
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	contents.add_child(node)
 	return node
+
+
+func liner_material(item: String, guide: bool) -> Material:
+	var tint: Color = LINER_COLOR[item]
+	if guide:
+		var guide_material := StandardMaterial3D.new()
+		guide_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		guide_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		guide_material.albedo_color = Color(tint,.40)
+		guide_material.roughness = .96
+		return guide_material
+	var material := ShaderMaterial.new()
+	material.shader = LINER_SHADER
+	material.set_shader_parameter("paper_ink",tint)
+	return material
 
 
 func source_position(i: int, n: int) -> Vector3:
@@ -505,7 +522,7 @@ func draw_marker(key: String, at: Vector3, radius: float, title: String) -> void
 
 func fit_piece(slot: String, item: String) -> void:
 	if stage.scene == "lining":
-		liner_mesh(int(slot.trim_prefix("corner")),targets[slot],item)
+		liner_slots[slot].material_override = liner_material(item,false)
 		return
 	var mapping: Array = stage.items
 	for info: Array in mapping:
@@ -722,7 +739,9 @@ func move_drag(point: Vector2) -> void:
 	moved = true
 	var target := nearest_target(point)
 	var height := .40
-	if not target.is_empty():
+	if stage.scene == "lining":
+		height = LINER_DRAG_Y
+	elif not target.is_empty():
 		height = targets[target].y + .18
 	var hit: Variant = project_mouse(point, height)
 	if hit != null:
@@ -743,8 +762,11 @@ func end_drag(point: Vector2) -> void:
 		try_drop(key, nearest_target(point))
 	else:
 		selected = "" if selected == key else key
-		updated.emit("Pick a destination for %s." % String(item_types[key]).replace("_", " ") if not selected.is_empty()
-			else stage.prompt, placed.size(), targets.size())
+		var feedback: String = stage.prompt
+		if not selected.is_empty():
+			feedback = "Click the returns tray to place the selected book." if stage.scene == "books" else (
+				"Pick a destination for %s." % String(item_types[key]).replace("_", " "))
+		updated.emit(feedback,placed.size(),targets.size())
 
 
 func try_drop(item: String, slot: String) -> void:

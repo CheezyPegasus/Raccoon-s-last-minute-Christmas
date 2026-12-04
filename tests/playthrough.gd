@@ -173,6 +173,8 @@ func do_craft() -> void:
 func packing(id: String) -> void:
 	press(Night.TASKS[id])
 	for stage: Dictionary in Jobs.stages(id,world.game.run_seed):
+		if stage.scene == "books":
+			check(world.task_status.text == stage.prompt,"each shelf shows its own book request")
 		if stage.scene == "craft":
 			if stage.kind == "roll":
 				finish_stroke()
@@ -379,6 +381,9 @@ func run() -> void:
 	check(world.bench.items.size() == 6,"the crate starts with six loose scraps")
 	check(world.task_raccoon.texture == RaccoonPlayer.TEXTURES.tucked, "Bench uses the tucked-paws pose")
 	var lining: Dictionary = Jobs.stages("lining",world.game.run_seed)[0]
+	var first_guide: MeshInstance3D = world.bench.liner_slots.corner0
+	check(world.bench.liner_slots.size() == 4 and first_guide.material_override is StandardMaterial3D,
+		"each empty corner has one translucent guide")
 	var corner_scraps: Array = lining.slots.map(func(slot: Array): return slot[2][0])
 	var extras: Array = world.bench.items.keys().filter(func(scrap): return scrap not in corner_scraps)
 	check(extras.size() == 2,"two scraps are extras")
@@ -392,6 +397,8 @@ func run() -> void:
 	drag(lining.slots[0][2][0],"corner0")
 	drag(lining.slots[1][2][0],"corner1")
 	check(world.game.state("lining").placed.size()==2,"real pointer drops place two paper scraps")
+	check(world.bench.liner_slots.corner0 == first_guide and first_guide.material_override is ShaderMaterial,
+		"the fitted scrap replaces the guide material on the same mesh")
 	await take("03-crate")
 	world.visit_until = world.game.clock
 	world.game.available_at.F = world.game.clock + .045
@@ -458,6 +465,9 @@ func run() -> void:
 	press(Night.TASKS.lining)
 	check(world.game.state("lining").placed.size()==2,"crate retains both scraps after eviction")
 	check(world.bench.items.size() == 4,"two matching scraps and two extras return after eviction")
+	check(world.bench.liner_slots.corner0.material_override is ShaderMaterial and
+		world.bench.liner_slots.corner3.material_override is StandardMaterial3D,
+		"reopening restores solid paper in filled corners and guides in empty corners")
 	drag(lining.slots[2][2][0],"corner2")
 	drag(lining.slots[3][2][0],"corner3")
 	check(world.game.finished.has("lining") and world.bench.items.size() == 2,
@@ -530,13 +540,23 @@ func run() -> void:
 	move_to_room("B")
 	press(Night.TASKS.books)
 	check(world.bench.items.size() == 4,"each shelf offers a correct book and three decoys")
+	var book_prompt: String = world.bench.stage.prompt
+	check(world.task_help.visible and world.task_status.text == book_prompt,
+		"the first book's title and cover appear as soon as the task opens")
 	await take("12-book-shelf")
 	var book_slot: Array = world.bench.stage.slots[0]
 	for decoy: String in world.bench.items:
 		if decoy not in book_slot[2]:
+			var book: Node3D = world.bench.items[decoy]
+			var click_point: Vector2 = world.camera.unproject_position(book.global_position+Vector3.UP*.16)
+			mouse_button(click_point,true)
+			mouse_button(click_point,false)
+			check(world.task_status.text == book_prompt and world.bench.selected == decoy,
+				"the request stays visible when a book is selected")
 			drag(decoy,"bag")
 			break
-	check(world.bench.placed.is_empty(),"wrong book stays on the shelf")
+	check(world.bench.placed.is_empty() and world.task_status.text == book_prompt,
+		"the wrong book stays on the shelf and the request stays visible")
 	world.back_out()
 	packing("books")
 	make_room_open("C")

@@ -1437,6 +1437,10 @@ func show_task_raccoon() -> void:
 
 func bench_update(prompt: String, count: int, total: int) -> void:
 	task_detail.text = prompt
+	if active_task == "books":
+		task_status.text = bench.stage.prompt
+		if prompt == bench.stage.prompt:
+			task_detail.text = ""
 	fold_controls.visible = bench.folding != null
 	for side: String in fold_buttons:
 		fold_buttons[side].disabled = bench.folding == null or bench.placed.has(side)
