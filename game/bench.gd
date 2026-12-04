@@ -54,6 +54,7 @@ var item_types: Dictionary = {}
 var item_labels: Dictionary = {}
 var item_flipped: Dictionary = {}
 var search_models: Array[Node3D] = []
+var search_labels: Array[Label3D] = []
 var selected := ""
 var held := ""
 var hover := ""
@@ -127,6 +128,7 @@ func clear() -> void:
 	item_labels.clear()
 	item_flipped.clear()
 	search_models.clear()
+	search_labels.clear()
 	revealed_star = null
 	selected = ""
 	held = ""
@@ -213,8 +215,6 @@ func open_job(id: String, draft: Dictionary, run_seed: int) -> void:
 		if info[1] in ["crate_medium", "crate_small", "kettle", "juice", "stool", "mug"]:
 			top = .45
 		var caption: String = info[2]
-		if scene == "books":
-			caption = caption.substr(caption.find(" ")+1).capitalize()
 		item_labels[key] = word(caption, where + Vector3(0, top, .50), 19 if scene == "books" else (23 if available.size() > 3 else 29))
 	updated.emit(stage.prompt, placed.size(), slots.size())
 
@@ -594,6 +594,8 @@ func nearest_target(point: Vector2) -> String:
 func cancel_drag() -> void:
 	sounds.set_pouring(false)
 	if craft != null:
+		if craft.bauble != null and craft.down:
+			craft.park_paint_brush()
 		craft.down = false
 	if items.has(held):
 		items[held].position = item_home[held]
@@ -826,9 +828,7 @@ func open_star(room: String, index: int, searched: Dictionary) -> void:
 		var model := prop(places[i][0], at, 1.51)
 		model.rotation.y = -.21 + .20*i
 		search_models.append(model)
-		if searched.has(i):
-			model.rotation.x = .32
-		word(("✓  " if searched.has(i) else "")+places[i][1], at + Vector3(0,.22,.66), 29)
+		search_labels.append(word(("✓  " if searched.has(i) else "")+places[i][1], at + Vector3(0,.22,.66), 29))
 	var searched_all := searched.size() == NIGHT.STAR_SPOT_COUNT
 	updated.emit("You already checked all three hiding spots here." if searched_all else "Look under the objects in this room.",
 		searched.size(), NIGHT.STAR_SPOT_COUNT)
@@ -845,7 +845,9 @@ func search_star(point: Vector2) -> void:
 		return
 	var object := search_models[i]
 	sounds.hit("thud")
-	var raised := object.position + Vector3(0,.35,-.32)
+	var resting := object.position
+	var resting_tilt := object.rotation.x
+	var raised := resting + Vector3(0,.35,-.32)
 	var peek := object.create_tween().set_trans(Tween.TRANS_SINE)
 	peek.tween_property(object,"position",raised,.20)
 	peek.parallel().tween_property(object,"rotation:x",.32,.20)
@@ -861,8 +863,10 @@ func search_star(point: Vector2) -> void:
 		peek.parallel().tween_property(revealed_star,"rotation",Vector3(.28,.12,-.12),.52)
 		found_star.emit()
 	else:
-		peek.tween_property(object,"position",object.position,.24)
+		peek.tween_property(object,"position",resting,.24)
+		peek.parallel().tween_property(object,"rotation:x",resting_tilt,.24)
 		star_search[i] = true
+		search_labels[i].text = "✓  " + search_labels[i].text
 		committed.emit()
 		var message := "No star in this room." if star_search.size() == NIGHT.STAR_SPOT_COUNT else "Nothing under that one."
 		updated.emit(message, star_search.size(), NIGHT.STAR_SPOT_COUNT)

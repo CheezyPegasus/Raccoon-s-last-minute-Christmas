@@ -31,7 +31,9 @@ When the timer hits **1:00**, the library dims. The raccoon gets a tiny warm fla
 3. **Clean your paws** at the front desk.
 4. **Take your cart to the exit.**
 
-If the printout is the only thing left at closing time, you can still collect it and leave.
+If the star is in your cart and you’ve met the goals, you leave automatically at closing. If your only remaining task is cleaning your paws or collecting a submitted worksheet, you can finish it after closing. The star still only counts as one room.
+
+Tasks in each room unlock in order. The star hunt opens after seven rooms, clean paws, and the printout. At that point, you can search packed rooms from the hallway.
 
 ## What I’m proud of
 

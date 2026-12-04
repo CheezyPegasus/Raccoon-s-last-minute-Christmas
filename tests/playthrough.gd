@@ -366,6 +366,12 @@ func run() -> void:
 	var parked: Vector3 = world.cart.position
 	check(world.cart_parked == "F" and absf(parked.z) < 1.0,"cart parks in the hallway by the door")
 	await take("02c-inside-room")
+	check(button_named(Night.TASKS.lining).disabled and button_named(Night.TASKS.blanket).disabled,
+		"the crate sequence locks the later tasks until nesting is done")
+	world.open_task("lining")
+	world.open_task("star")
+	check(not world.bench.visible and button_named("Look for the Christmas star") == null,
+		"skipping a task directly and searching before the finale are both blocked")
 	packing("crates")
 	check(world.bench.sounds.feedback_player == null,"a subtask does not play the room completion cue")
 	press(Night.TASKS.lining)
@@ -417,8 +423,8 @@ func run() -> void:
 	check(not world.banner.get_global_rect().has_point(head),"eviction title stays above the raccoon's head")
 	check(not world.room_roofs.F.visible and world.cart.position == parked,
 		"the roof stays cut away and the cart stays parked during eviction")
-	check(world.room_visitors.F.current_pose == "seated" and world.room_visitors.F.visible,
-		"Visitor settles into the reserved room after eviction")
+	check(world.room_visitors.F.current_pose != "seated" and world.room_visitors.F.visible,
+		"The visitor only starts moving to the seat after the dash")
 	check(not world.room_visitors.F.sprite.no_depth_test and world.room_visitors.F.sprite.render_priority == 0,
 		"sitting down ends the student's foreground layer before the roof returns")
 	await take("05-evicted")
@@ -427,6 +433,7 @@ func run() -> void:
 	tick(.10)
 	check(world.cinema.is_empty(),"movement returns after the sad beat")
 	check(world.header.visible and world.room_roofs.F.visible,"game panels and roof return after the eviction")
+	check(world.room_visitors.F.current_pose == "seated","the visitor reaches the seat after the raccoon leaves")
 	check(not world.speaker.sprite.no_depth_test,"the visitor returns to normal depth after eviction")
 	check(not world.player.sprite.no_depth_test and absf(world.player.position.z) < .40,
 		"eviction lands the raccoon clear of the door and restores world depth")
@@ -450,11 +457,8 @@ func run() -> void:
 	check(world.game.evictions == 1,"a forced room exit counts once")
 	check(world.game.room_complete("F") and not world.game.available_at.has("F") and
 		world.game.open_rooms.values().count(true) == 2, "a packed room frees a task slot immediately")
-	check(not world.room_buttons.F.disabled,"an empty packed room stays searchable before the star is found")
-	world.back_out()
-	tick(1.2)
-	move_to_room("F")
-	check(button_named("Look for the Christmas star") != null,"a packed room offers the same star search")
+	check(world.room_buttons.F.disabled and button_named("Look for the Christmas star") == null,
+		"packed rooms are closed to the player before the star hunt")
 	world.back_out()
 	tick(1.2)
 	var until_arrival: float = world.game.packed_bookings.F.at - world.game.clock
@@ -474,46 +478,8 @@ func run() -> void:
 		"resuming preserves the packed-room visitor's schedule")
 	check(not packed_resume.bookings(120.0).has("F") and packed_resume.room_occupied("F"),
 		"packed-room seats never reopen or schedule a second arrival")
-	check(world.game.room_occupied("F") and world.game.can_visit_station("F") and not world.game.can_enter("F"),
-		"the occupied packed room keeps its doorway search without reopening")
-	var star_room: String = world.game.star_room
-	var wrong_room := "B" if star_room == "A" else "A"
-	make_room_open(wrong_room)
-	move_to_room(wrong_room)
-	press("Look for the Christmas star")
-	for i in range(Night.STAR_SPOT_COUNT):
-		var empty_spot: Vector2 = world.camera.unproject_position(world.bench.to_global(Vector3(-2.55+2.53*i,.33,0)))
-		mouse_button(empty_spot,true)
-		mouse_button(empty_spot,false)
-	check(not world.game.has_star,"rooms without the star remain empty after searching every spot")
-	world.back_out()
-	check(not button_named("Look for the Christmas star").disabled,"a checked room still offers the star search")
-	press("Look for the Christmas star")
-	check(world.bench.star_search.size() == Night.STAR_SPOT_COUNT,"reopening retains all checked hiding spots")
-	world.back_out()
-	make_room_open(star_room)
-	move_to_room(star_room)
-	press("Look for the Christmas star")
-	check(world.task_raccoon.texture == RaccoonPlayer.TEXTURES.hiding, "Star search uses the hiding pose")
-	check(not is_instance_valid(world.bench.revealed_star),"there is no gold clue before searching the correct object")
-	await take("35-star-hidden")
-	var star_point: Vector2 = world.camera.unproject_position(world.bench.to_global(
-		Vector3(-2.55+2.53*world.game.star_spot,.33,0)))
-	mouse_button(star_point,true)
-	mouse_button(star_point,false)
-	check(world.task_raccoon.texture == RaccoonPlayer.TEXTURES.delighted, "Star discovery shows the delighted pose")
-	check(world.game.has_star and not world.bench.revealed_star.visible and not world.packed_nodes.has("star"),
-		"the star is awarded immediately and stays hidden until the object lifts")
-	if not capture_dir.is_empty():
-		await create_timer(.77).timeout
-		check(world.bench.sounds.last_played.has("star_shimmer"),"the star sparkle plays on the reveal")
-		check(world.bench.revealed_star.visible,"the lifted object reveals the star before the cart transfer")
-		await take("36-star-reveal")
-	tick(1.4)
-	check(world.packed_nodes.has("star"),"the discovered star transfers to the cart after the reveal")
-	check(world.game.ending().is_empty(),"finding the star does not unlock the exit")
-	move_to_room("X")
-	check(button_named("Push the cart outside") == null,"exit offers no departure with only the star and a partial cart")
+	check(world.game.room_occupied("F") and not world.game.can_visit_station("F"),
+		"an occupied packed room stays closed until the star hunt")
 	make_room_open("A")
 	move_to_room("A")
 	press(Night.TASKS.box)
@@ -530,7 +496,6 @@ func run() -> void:
 	check(preserved.night.evictions == 2,"two forced exits persist in the checkpoint")
 	await world.start_game(true)
 	check(world.game.evictions == 2,"resuming preserves the eviction total")
-	check(world.packed_nodes.star.position == Vector3(.185,1.065,.40),"resuming keeps the star in its cart slot")
 	check(world.packed_nodes.has("blanket"),"resuming from disk restores the loaded cart")
 	make_room_open("A")
 	move_to_room("A")
@@ -692,6 +657,7 @@ func run() -> void:
 	var first_lane: float = -(painting.step_count() - 1) * .5 * painting.bauble.lane_spacing()
 	var partial_start := origin + Vector2(first_lane,-.68) * radius
 	var partial_end := origin + Vector2(first_lane,-.08) * radius
+	var brush_tip: Vector3 = painting.BRUSH_TIP
 	mouse_button(partial_start,true)
 	mouse_button(partial_end,false)
 	check(painting.index == 0 and not painting.state.get("brush_loaded",false),"a dry brush cannot paint")
@@ -710,6 +676,22 @@ func run() -> void:
 		painting.brush_bristles.albedo_color == painting.bauble.pigments[0],
 		"the loaded brush shows the first pigment on its bristles")
 	mouse_button(partial_start,true)
+	check(world.camera.unproject_position(painting.tool.to_global(brush_tip)).distance_to(partial_start) < .5,
+		"the paintbrush tip snaps to the pointer when the stroke starts")
+	var small_motion := InputEventMouseMotion.new()
+	small_motion.position = partial_start + Vector2.DOWN * radius * .05
+	small_motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(small_motion,true)
+	check(painting.index == 0 and world.camera.unproject_position(
+		painting.tool.to_global(brush_tip)).distance_to(small_motion.position) < .5,
+		"the bristles follow even before the pointer moves far enough to paint")
+	var paint_motion := InputEventMouseMotion.new()
+	paint_motion.position = partial_end
+	paint_motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(paint_motion,true)
+	check(world.camera.unproject_position(painting.tool.to_global(brush_tip)).distance_to(partial_end) < .5,
+		"the bristles stay under the pointer while painting")
+	await take("22-ornament-brush-in-hand")
 	mouse_button(partial_end,false)
 	check(painting.phase == 0 and painting.index > 0 and world.bench.sounds.last_played.has("brush"),
 		"paint movement plays the brush cue and saves partial progress")
@@ -839,6 +821,45 @@ func run() -> void:
 	await do_craft()
 	tick(.45)
 	check(world.game.finished.size()==19,"all room tasks and both stations completed")
+	var star_room: String = world.game.star_room
+	var wrong_room := "C" if star_room != "C" else "A"
+	move_to_room(wrong_room)
+	press("Look for the Christmas star")
+	for i in range(Night.STAR_SPOT_COUNT):
+		var empty_spot: Vector2 = world.camera.unproject_position(world.bench.to_global(Vector3(-2.55+2.53*i,.33,0)))
+		mouse_button(empty_spot,true)
+		mouse_button(empty_spot,false)
+	check(not world.game.has_star,"rooms without the star remain empty after searching every spot")
+	await create_timer(.48).timeout
+	for object: Node3D in world.bench.search_models:
+		check(is_zero_approx(object.rotation.x) and is_equal_approx(object.position.y,.18),
+			"checked objects return flush to the table after being put down")
+	world.back_out()
+	check(not button_named("Look for the Christmas star").disabled,"a checked room still offers the star search")
+	press("Look for the Christmas star")
+	check(world.bench.star_search.size() == Night.STAR_SPOT_COUNT,"reopening retains all checked hiding spots")
+	for object: Node3D in world.bench.search_models:
+		check(is_zero_approx(object.rotation.x),"reopening keeps checked objects flat")
+	world.back_out()
+	move_to_room(star_room)
+	press("Look for the Christmas star")
+	check(world.task_raccoon.texture == RaccoonPlayer.TEXTURES.hiding, "Star search uses the hiding pose")
+	check(not is_instance_valid(world.bench.revealed_star),"there is no gold clue before searching the correct object")
+	await take("35-star-hidden")
+	var star_point: Vector2 = world.camera.unproject_position(world.bench.to_global(
+		Vector3(-2.55+2.53*world.game.star_spot,.33,0)))
+	mouse_button(star_point,true)
+	mouse_button(star_point,false)
+	check(world.task_raccoon.texture == RaccoonPlayer.TEXTURES.delighted, "Star discovery shows the delighted pose")
+	check(world.game.has_star and not world.bench.revealed_star.visible and not world.packed_nodes.has("star"),
+		"the star is awarded immediately and stays hidden until the object lifts")
+	if not capture_dir.is_empty():
+		await create_timer(.77).timeout
+		check(world.bench.sounds.last_played.has("star_shimmer"),"the star sparkle plays on the reveal")
+		check(world.bench.revealed_star.visible,"the lifted object reveals the star before the cart transfer")
+		await take("36-star-reveal")
+	tick(1.4)
+	check(world.packed_nodes.has("star"),"the discovered star transfers to the cart after the reveal")
 	check(world.packed_nodes.size()==20,"all 19 completed tasks and the star have entries on the cart")
 	if not capture_dir.is_empty():
 		await take("19-loaded-cart")
@@ -902,6 +923,17 @@ func run() -> void:
 		for seed_value in range(12):
 			variants[JSON.stringify(Jobs.stages(task,seed_value))] = true
 		check(variants.size() > 1,"replays deal different layouts for "+task)
+	var atlas_covers := {}
+	for seed_value in range(12):
+		for book_stage: Dictionary in Jobs.stages("books",seed_value):
+			var target_id: String = book_stage.slots[0][2][0]
+			var requested: Array = book_stage.items.filter(func(book): return book[0] == target_id)[0]
+			check(book_stage.prompt == "Find the %s with the %s cover for the returns tray." % [
+				String(requested[2]).to_lower(),requested[3]],"book clues keep the same sentence structure")
+			for book: Array in book_stage.items:
+				if book[0] == "atlas":
+					atlas_covers[book[1]] = true
+	check(atlas_covers.size() > 1,"a book title can appear with different cover colors")
 	var stamp_options := {}
 	var destinations := {}
 	for seed_value in range(50):
@@ -958,11 +990,8 @@ func run() -> void:
 	world.game.finished["paws"] = true
 	world.game.clock = float(world.game.rules.duration)-.04
 	tick(.15)
-	check(world.closing and not world.ended and world.game.room_count() == 7,
-		"seven packed rooms plus the star survive closing time")
-	move_to_room("X")
-	press("Push the cart outside")
-	check(world.ended and world.ending_star.visible,"star credit unlocks the cove with the tree topper")
+	check(world.ended and world.ending_star.visible and world.game.room_count() == 7,
+		"seven packed rooms plus the star leave automatically at closing")
 	await take("40-seven-rooms-and-star")
 	await world.start_game()
 	world.game.finished = complete_tasks
@@ -1033,15 +1062,44 @@ func run() -> void:
 		drag(page,page)
 	await do_craft()
 	tick(.45)
-	check(not world.game.ending().is_empty(),"finishing the last printout unlocks the exit after closing time")
+	check(world.ended and world.ending_star.visible,"the last printout triggers the automatic star exit after closing")
 	check(world.elapsed_seconds() > int(world.game.rules.duration),"elapsed time includes work finished after closing")
+	await world.start_game()
+	world.game.finished = complete_tasks.duplicate()
+	world.game.finished.erase("paws")
+	world.game.sheet["sent"] = true
+	world.game.printer = "done"
+	world.game.clock = float(world.game.rules.duration)-.04
+	tick(.15)
+	check(world.closing and not world.ended and not world.reception_button.disabled,
+		"paws can be cleaned after closing when they are the last task")
+	move_to_room("S")
+	press(Night.TASKS.paws)
+	var pump: Vector2 = world.camera.unproject_position(world.bench.washing.press_here.global_position)
+	mouse_button(pump,true)
+	mouse_button(pump,false)
+	tick(Washing.DURATION + .50)
+	check(not world.ended and world.game.ending() == "full","cleaning paws opens the manual exit without a star")
+	move_to_room("X")
+	press("Push the cart outside")
+	check(world.ended and not world.ending_star.visible,"the manual exit still works after overtime")
 	await world.start_game()
 	world.game.star_room = "A"
 	world.game.mark_finished("box","A")
 	world.game.mark_finished("laptop","A")
 	world.refresh_hud()
-	check(not world.room_buttons.A.disabled and world.game.open_rooms.values().count(true) == 2,
-		"a packed star room remains accessible without taking either task-room slot")
+	check(world.room_buttons.A.disabled and world.game.open_rooms.values().count(true) == 2,
+		"a packed room is inaccessible before the finale")
+	for row: Array in Night.ROOMS:
+		if row[0] != "H":
+			for task: String in row[3]:
+				world.game.mark_finished(task,row[0])
+			var remaining: int = Night.ROOMS.size() - world.game.room_count()
+			var expected := 2 if remaining > 3 else 1
+			check(world.game.open_rooms.values().count(true) == expected,
+				"the number of task openings changes at three unfinished rooms")
+	world.game.mark_finished("paws")
+	world.game.mark_finished("printout")
 	world.game.packed_bookings.A.occupied = true
 	world.refresh_hud()
 	check(not world.room_buttons.A.disabled and not world.game.can_enter("A"),
@@ -1061,14 +1119,6 @@ func run() -> void:
 	tick(1.2)
 	check(world.station.is_empty() and world.player.position.z > -.1,
 		"the raccoon can still leave a packed room after finding the star")
-	for row: Array in Night.ROOMS:
-		if row[0] != "H":
-			for task: String in row[3]:
-				world.game.mark_finished(task,row[0])
-			var remaining: int = Night.ROOMS.size() - world.game.room_count()
-			var expected := 2 if remaining > 3 else 1
-			check(world.game.open_rooms.values().count(true) == expected,
-				"the number of task openings changes at three unfinished rooms")
 	check(world.game.can_enter("H") and world.game.open_rooms.values().count(true) == 1,
 		"the last unfinished room stays available")
 	check(not world.game.bookings(130).has("H") and world.game.can_enter("H"),

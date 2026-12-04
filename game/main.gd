@@ -368,7 +368,7 @@ func wall_blocks_eviction(wall: MeshInstance3D) -> bool:
 	# Project along the orthographic view, so both silhouettes stay clear of neighboring walls.
 	var actors: Array[Vector3] = [player.global_position+camera.global_basis.y*.99]
 	if is_instance_valid(speaker):
-		actors.append(speaker.global_position+camera.global_basis.y*(.70 if cinema == "sad" else 1.46))
+		actors.append(speaker.global_position+camera.global_basis.y*(.70 if speaker.current_pose == "seated" else 1.46))
 	for actor in actors:
 		var from := wall.to_local(actor-view*camera.position.distance_to(actor))
 		if bounds.intersects_segment(from,wall.to_local(actor)) != null:
@@ -923,7 +923,7 @@ func refresh_hud() -> void:
 		card.tooltip_text = "%s — %s" % [row[1],row[2]]
 		card.disabled = closing or (state == "Packed" and not game.can_visit_station(id))
 	reception_button.text = "Paws clean ✓" if game.finished.has("paws") else "Front desk"
-	reception_button.disabled = closing
+	reception_button.disabled = closing and remaining_service_station() != "S"
 	printer_button.text = {"waiting":"Printer · locked","printing":"Printing…","jam":"Printer jam","output":"Pages ready",
 		"tail":"Finishing…","done":"Printed"}.get(game.printer,"Printer")
 	printer_button.disabled = not game.sheet.has("sent")
@@ -1027,7 +1027,7 @@ func work_nearby() -> void:
 func head_to(id: String) -> void:
 	if not started or ended or not cinema.is_empty() or not active_task.is_empty() or station == id:
 		return
-	if closing and id not in ["P","X"]:
+	if closing and id not in ["X",remaining_service_station()]:
 		return
 	if id == "P" and not game.sheet.has("sent"):
 		show_notice("Finish and send the homework in Room D to unlock the printer.")
@@ -1359,6 +1359,7 @@ func start_card(eyebrow: String, title: String) -> void:
 
 func draw_desk() -> void:
 	var row: Array = Night.ROOMS[station.unicode_at(0)-65]
+	var next_task: String = game.next_room_task(station)
 	start_card("%s  ·  %s" % [station,row[1].to_upper()],row[2])
 	for key: String in row[3]:
 		var done: bool = game.finished.has(key)
@@ -1370,9 +1371,11 @@ func draw_desk() -> void:
 		if key == "homework" and not game.sheet.checked.is_empty():
 			partial = true
 		var item := button(("✓  " if done else ("Resume · " if partial else ""))+title,func(): open_task(key))
-		item.disabled = done
+		item.disabled = key != next_task
+		if not done and item.disabled:
+			item.tooltip_text = "Finish this first: %s" % Night.TASKS[next_task]
 		desk_content.add_child(item)
-	if not game.has_star:
+	if game.can_search_star():
 		desk_content.add_child(button("Look for the Christmas star",func(): open_task("star")))
 	desk_content.add_child(button("←  Hallway",back_out))
 
@@ -1388,6 +1391,11 @@ func draw_front_desk() -> void:
 
 
 func open_task(id: String) -> void:
+	if id == "star":
+		if not game.open_rooms.has(station) or not game.can_search_star():
+			return
+	elif game.open_rooms.has(station) and id != game.next_room_task(station):
+		return
 	active_task = id
 	desk.hide()
 	room_bar.hide()
@@ -1545,7 +1553,8 @@ func draw_exit() -> void:
 	if not ending.is_empty():
 		message = "The star covers the last room.\nYour cart is ready." if game.room_count() < Night.ROOMS.size() else "Everything fits on one cart."
 	if closing and ending.is_empty():
-		message = "Your printout is at the printer.\nPick it up and come right back."
+		message = ("Clean your paws at the front desk.\nThen you’re ready to go."
+			if remaining_service_station() == "S" else "Your printout is at the printer.\nPick it up before you go.")
 	desk_content.add_child(label(message,20,FONT,INK))
 	if not ending.is_empty():
 		desk_content.add_child(button("Push the cart outside  →",func(): finish(ending),true))
@@ -1843,7 +1852,7 @@ func visit_tick(delta: float) -> void:
 			visitor.position = entry.from.lerp(entry.to,approach)
 			visitor.position.x = lerpf(entry.from.x,entry.to.x,smoothstep(.52,1.0,approach))
 			visitor.walk(visitor.position - previous)
-		elif not in_cutscene:
+		elif not in_cutscene or cinema == "sad":
 			var seat := student_seat(id)
 			var previous := visitor.position
 			visitor.position = previous.move_toward(seat, 2.6 * delta)
@@ -1938,6 +1947,7 @@ func eviction_tick(delta: float) -> void:
 				pop.hide()
 				cinema = "scuttle"
 				cinema_time = 0
+				speaker.set_foreground(false)
 				begin_scuttle()
 				banner.text = "Evicted!"
 				bench.sounds.feedback("evicted")
@@ -1956,15 +1966,9 @@ func eviction_tick(delta: float) -> void:
 			motion = player.position-old
 			facing = motion
 			mood = "dash"
-			var previous := speaker.position
-			speaker.position = previous.move_toward(student_seat(cinema_room), 3.45 * delta)
-			if not speaker.position.is_equal_approx(previous):
-				speaker.walk(speaker.position - previous)
 			if cinema_time >= SCUTTLE_TIME and scuttle_route.is_empty():
 				cinema = "sad"
 				cinema_time = 0
-				seat_student(cinema_room)
-				guests.erase(cinema_room)
 		"sad":
 			mood = "pleading"
 			if cinema_time >= pleading_duration():
@@ -1992,6 +1996,11 @@ func finish(outcome: String) -> void:
 	DirAccess.remove_absolute(checkpoint_path())
 	close_station()
 	route.clear()
+	pop.hide()
+	if is_instance_valid(speaker):
+		speaker.set_foreground(false)
+	cinema = ""
+	cinema_room = ""
 	banner.hide()
 	save_result(outcome)
 	if outcome == "full":
@@ -2039,6 +2048,18 @@ func elapsed_seconds() -> int:
 	return floori(float(game.clock) + overtime)
 
 
+func remaining_service_station() -> String:
+	if not game.room_goal_met():
+		return ""
+	var clean: bool = game.finished.has("paws")
+	var printed: bool = game.finished.has("printout")
+	if clean and not printed and game.sheet.has("sent"):
+		return "P"
+	if printed and not clean:
+		return "S"
+	return ""
+
+
 func save_result(outcome: String) -> void:
 	var result: Dictionary = {"seed":game.run_seed,"rooms":game.room_count(),
 		"tasks":game.finished.size(),"star":game.has_star,"elapsed":elapsed_seconds(),"ending":outcome,
@@ -2078,32 +2099,19 @@ func _process(delta: float) -> void:
 		for id: String in game.bookings(minf(delta,to_close),protected_room,protected_until):
 			begin_arrival(id)
 		printer_tick()
-		if game.clock >= float(game.rules.duration) and cinema.is_empty():
-			var awaiting_printout: bool = game.room_goal_met() and (
-				game.finished.has("paws") and not game.finished.has("printout"))
-			if game.ending().is_empty() and not awaiting_printout:
-				finish("closed")
+		if game.clock >= float(game.rules.duration):
+			var ending: String = game.ending()
+			if game.has_star and ending == "full":
+				finish(ending)
 				return
-			closing = true
-			if awaiting_printout:
-				game.printer = "output"
-				game.printer_at = INF
-			var from := station
-			if awaiting_printout and from == "P":
-				if active_task != "pages":
-					return_desk()
-			else:
-				close_station()
-				route.clear()
-				destination = ""
-				if not from.is_empty() and from != "X":
-					exit_walk(from)
-			show_notice("Collect the finished printout, then take your cart to the exit." if awaiting_printout
-				else "Closing time. Take your cart to the front exit.",8)
-			refresh_hud()
-			save_checkpoint()
+			if cinema.is_empty():
+				if not start_closing(ending):
+					return
 	else:
 		overtime += delta
+		if game.has_star and task_end_delay <= 0.0 and game.ending() == "full":
+			finish("full")
+			return
 	bench.sounds.update_printer(game.printer,delta)
 	visit_tick(delta)
 	if not cinema.is_empty():
@@ -2131,6 +2139,33 @@ func _process(delta: float) -> void:
 		toast.text = "WASD / arrows  ·  Click a room, or walk to its door and press E"
 	refresh_camera(delta)
 	refresh_room_privacy()
+
+
+func start_closing(ending: String) -> bool:
+	var service := remaining_service_station()
+	if ending.is_empty() and service.is_empty():
+		finish("closed")
+		return false
+	closing = true
+	if service == "P":
+		game.printer = "output"
+		game.printer_at = INF
+	var from := station
+	if not service.is_empty() and from == service:
+		if service == "P" and active_task != "pages":
+			return_desk()
+	elif service.is_empty() or destination != service:
+		close_station()
+		route.clear()
+		destination = ""
+		if not from.is_empty() and from != "X":
+			exit_walk(from)
+	show_notice({"P":"Collect your printout. It’s the last thing you need.",
+		"S":"Clean your paws at the front desk. It’s the last thing you need."}.get(service,
+		"Closing time. Take your cart to the front exit."),8)
+	refresh_hud()
+	save_checkpoint()
+	return true
 
 
 func _notification(what: int) -> void:

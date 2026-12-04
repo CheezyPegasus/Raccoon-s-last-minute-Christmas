@@ -36,6 +36,7 @@ const PAINT_TOP := -.68
 const PAINT_BOTTOM := .72
 const PAINT_STEPS := 10
 const BRUSH_REST := Vector3(-1.25,.31,.73)
+const BRUSH_TIP := Vector3(0,.013,-.19)
 var paint_wells: Array[MeshInstance3D] = []
 var dip_marker: MeshInstance3D
 var brush_tween: Tween
@@ -184,10 +185,16 @@ func paint_ball_input(screen_point: Vector2, pressed: bool, motion: bool) -> voi
 			return
 		var start := lerpf(PAINT_TOP, PAINT_BOTTOM, float(index) / PAINT_STEPS)
 		down = near_lane and point.y >= PAINT_TOP - .27 and point.y <= start + .27
+		if down:
+			if brush_tween != null and brush_tween.is_valid():
+				brush_tween.kill()
+			tool.rotation.x = -.80
+			position_paint_brush(screen_point, center)
 		return
 	if not down:
 		return
 
+	position_paint_brush(screen_point, center)
 	if near_lane:
 		var reached := clampi(floori(travel * PAINT_STEPS + .001), index, PAINT_STEPS)
 		if reached > index:
@@ -205,13 +212,35 @@ func paint_ball_input(screen_point: Vector2, pressed: bool, motion: bool) -> voi
 			if phase == step_count():
 				finish()
 			else:
+				park_paint_brush()
 				update_paint_guide()
 				bench.updated.emit(instruction(), phase, step_count())
 			bench.committed.emit()
 			return
 	if not motion:
 		down = false
+		park_paint_brush()
 		bench.committed.emit()
+
+
+func position_paint_brush(screen_point: Vector2, center: Vector3) -> void:
+	var camera: Camera3D = bench.camera
+	var origin := camera.project_ray_origin(screen_point)
+	var ray := camera.project_ray_normal(screen_point)
+	var nearest := origin + ray * (center - origin).dot(ray)
+	# Set the bristles on the front of the ball or on the bench if the pointer leaves it.
+	var radius := Bauble.RADIUS + .012
+	var tip := nearest - ray * sqrt(maxf(0.0, radius * radius - nearest.distance_squared_to(center)))
+	var table_y: float = bench.global_position.y + .29
+	if tip.y < table_y and ray.y < -.01:
+		tip += ray * ((table_y - tip.y) / ray.y)
+	tool.global_position = tip - tool.global_basis * BRUSH_TIP
+
+
+func park_paint_brush() -> void:
+	brush_tween = tool.create_tween().set_parallel().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	brush_tween.tween_property(tool, "position", BRUSH_REST, .20)
+	brush_tween.tween_property(tool, "rotation:x", 0.0, .20)
 
 
 func update_paint_guide() -> void:
@@ -229,10 +258,11 @@ func dip_brush() -> void:
 	var pot: Vector3 = bench.contents.to_local(paint_wells[phase].global_position)
 	if brush_tween != null and brush_tween.is_valid():
 		brush_tween.kill()
+	tool.rotation.x = 0.0
 	brush_tween = tool.create_tween()
-	var tip_offset := Vector3(-.16,.10,.22)
-	brush_tween.tween_property(tool, "position", pot + tip_offset, .16)
-	brush_tween.tween_property(tool, "position:y", pot.y + .02, .08)
+	var dipped := pot + Vector3.UP * .012 - tool.basis * BRUSH_TIP
+	brush_tween.tween_property(tool, "position", dipped + Vector3.UP * .10, .16)
+	brush_tween.tween_property(tool, "position", dipped, .08)
 	brush_tween.tween_property(tool, "position", BRUSH_REST, .20)
 	bench.updated.emit(instruction(), phase, step_count())
 	bench.committed.emit()

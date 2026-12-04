@@ -17,9 +17,12 @@ const MAIL_ADDRESSES = {
 	"home":["Dad · Ohio","Nana · Vermont","Aunt Mei · California","Uncle Luis · Texas","Grandpa · Maine","Cousin Jo · Illinois"],
 }
 const BOOKS = [
-	["atlas","book_blue","Blue atlas"],["guide","book_green","Green field guide"],
-	["paperback","book_red","Red paperback"],["lexicon","book_gold","Gold dictionary"],
-	["ledger","book_cream","Cream ledger"],["notes","book_rose","Rose notebook"],
+	["atlas","Atlas"],["guide","Field guide"],["paperback","Paperback"],
+	["lexicon","Dictionary"],["ledger","Ledger"],["notes","Notebook"],
+]
+const BOOK_COVERS = [
+	["book_blue","blue"],["book_green","green"],["book_red","red"],
+	["book_gold","gold"],["book_cream","cream"],["book_rose","rose"],
 ]
 const MITTENS = [
 	["berry","mitten_berry","Berry"],["green","mitten_green","Green"],
@@ -64,12 +67,17 @@ static func stages(id: String, run_seed := 0) -> Array:
 	match id:
 		"books":
 			result = []
-			var list := BOOKS.duplicate()
-			shuffle(list,rng)
-			for target: Array in list.slice(0,3):
-				var shelf := list.filter(func(book): return book[0] != target[0])
+			var titles := BOOKS.duplicate()
+			var covers := BOOK_COVERS.duplicate()
+			shuffle(titles,rng)
+			shuffle(covers,rng)
+			var catalog: Array = []
+			for i in range(titles.size()):
+				catalog.append([titles[i][0],covers[i][0],titles[i][1],covers[i][1]])
+			for target: Array in catalog.slice(0,3):
+				var shelf := catalog.filter(func(book): return book[0] != target[0])
 				shuffle(shelf,rng)
-				result.append(stage("Find the %s for the returns tray." % String(target[2]).to_lower(),
+				result.append(stage("Find the %s with the %s cover for the returns tray." % [String(target[2]).to_lower(),target[3]],
 					"books", [target]+shelf.slice(0,3), [["bag","Return tray",[target[0]]]]))
 				result[-1].wrong = "Check the requested title and the cover color."
 		"snacks":

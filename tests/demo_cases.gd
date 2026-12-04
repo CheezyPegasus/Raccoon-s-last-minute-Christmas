@@ -159,6 +159,7 @@ func test_paws() -> void:
 
 func test_eviction() -> void:
 	world.player.position = world.points["F"]
+	world.game.mark_finished("crates","F")
 	world.open_station("F")
 	world.open_task("lining")
 	world.game.state("lining").placed["corner0"] = "scrap_blue"
@@ -174,6 +175,8 @@ func test_eviction() -> void:
 			"Room F walls stay visible and translucent")
 	# Exercise a real eviction from the side of a desk, past the chairs and threshold.
 	var place: Vector3 = world.points["F"]
+	var student: Node3D = world.room_visitors.F
+	var talking_spot := student.position
 	world.player.position = Vector3(place.x + 1.96, .025, 5.89)
 	tick(3.03)
 	expect(world.cinema == "scuttle" and not world.scuttle_route.is_empty(),
@@ -187,11 +190,12 @@ func test_eviction() -> void:
 			expect(is_equal_approx(step.x, place.x), "The raccoon crosses the wall at the doorway")
 		expect(not world.player.sprite.no_depth_test or world.cinema == "sad",
 			"The dash uses scene depth")
+		expect(student.position.is_equal_approx(talking_spot) and not student.sprite.no_depth_test,
+			"The student stays put with normal depth while the raccoon leaves")
 		if world.cinema_time > 3.0:
 			expect(false, "The raccoon leaves within the duration of the dash")
 			break
 	tick(world.pleading_duration() + .08)
-	var student: Node3D = world.room_visitors.F
 	expect(world.cinema.is_empty() and world.room_roofs.F.visible and student.current_pose == "seated",
 		"Occupied roof returns after the student sits")
 	expect(not student.sprite.no_depth_test and student.sprite.render_priority == 0 and not world.player.sprite.no_depth_test,
@@ -210,8 +214,8 @@ func test_rotation() -> void:
 		var running_work: Array = Night.ROOMS[id.unicode_at(0) - 65][3]
 		for task: String in running_work:
 			night.mark_finished(task, id)
-		expect(not night.can_enter(id) and not night.available_at.has(id) and night.can_visit_station(id),
-			"Packed rooms leave rotation and remain searchable until the star is found")
+		expect(not night.can_enter(id) and not night.available_at.has(id) and not night.can_visit_station(id),
+			"Packed rooms leave rotation before the star hunt")
 		expect(not night.bookings(7.9).has(id) and night.bookings(.2).has(id),
 			"The packed-room visitor arrives around eight seconds")
 		night.bookings(40.0)
@@ -226,6 +230,7 @@ func test_star_credit() -> void:
 			for task: String in row[3]:
 				world.game.mark_finished(task, row[0])
 	world.game.finished["paws"] = true
+	expect(not world.game.can_search_star(), "The star hunt stays locked while the printout is missing")
 	world.game.finished["printout"] = true
 	expect(world.game.room_count() == 7 and world.game.ending().is_empty(),
 		"Seven packed rooms and both services require the star")

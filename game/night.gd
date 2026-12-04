@@ -242,6 +242,13 @@ func room_complete(id: String) -> bool:
 	return finished.has_all(ROOMS[id.unicode_at(0) - 65][3])
 
 
+func next_room_task(id: String) -> String:
+	for task: String in ROOMS[id.unicode_at(0) - 65][3]:
+		if not finished.has(task):
+			return task
+	return ""
+
+
 func room_occupied(id: String) -> bool:
 	if room_complete(id):
 		return packed_bookings.get(id,{}).get("occupied",false)
@@ -253,7 +260,11 @@ func can_enter(id: String) -> bool:
 
 
 func can_visit_station(id: String) -> bool:
-	return can_enter(id) or (room_complete(id) and not has_star)
+	return can_enter(id) or (room_complete(id) and can_search_star())
+
+
+func can_search_star() -> bool:
+	return not has_star and finished.has_all(["paws","printout"]) and room_count() >= ROOMS.size() - 1
 
 
 func room_count() -> int:
