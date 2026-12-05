@@ -522,12 +522,23 @@ func run() -> void:
 	check(not world.speaker.sprite.no_depth_test,"the visitor returns to normal depth after eviction")
 	check(not world.player.sprite.no_depth_test and absf(world.player.position.z) < .40,
 		"eviction lands the raccoon clear of the door and restores world depth")
+	check(world.cart_parked.is_empty() and world.towing_grip.visible,
+		"cart is reattached before movement resumes after eviction")
+	check(world.player.current_pose == "idle" and world.visit_room.is_empty(),
+		"eviction restores the idle pose and clears the old room visit")
+	var recovered_x: float = world.player.position.x
 	await take("37-after-eviction")
 	Input.action_press("down")
 	Input.action_press("right")
 	tick(.37)
 	Input.action_release("down")
 	Input.action_release("right")
+	check(world.player.position.x > recovered_x + .5 and world.player.position.z > .5,
+		"post-eviction diagonal travel has useful lateral and front-hall clearance")
+	check(world.cart_parked.is_empty() and world.towing_grip.visible and
+		is_equal_approx(world.cart.position.x,world.player.position.x + world.cart_side * world.CART_CLEARANCE),
+		"cart continues following at the front hallway edge")
+	check_hall_roof_clearance()
 	var paws: Vector2 = world.camera.unproject_position(world.player.global_position)
 	var roof_ray: Variant = Plane(Vector3.UP,2.325).intersects_ray(
 		world.camera.project_ray_origin(paws),world.camera.project_ray_normal(paws))

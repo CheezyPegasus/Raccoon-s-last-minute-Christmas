@@ -43,7 +43,7 @@ const CARGO := {
 const CART_PARK_LINE := .74
 const FRONT_CART_PARK_LINE := .13
 const HALL_LANE := 1.23
-const FRONT_HALL_LANE := .48
+const FRONT_HALL_LANE := .85
 const VISITOR_ARRIVAL_TIME := .76
 const SCUTTLE_TIME := .55
 const SCUTTLE_SPEED := 8.5
@@ -1171,9 +1171,10 @@ func walking(delta: float) -> void:
 
 func update_cart(motion: Vector3) -> void:
 	var edge := hall_edge(player.position.z)
-	var position_in_hall := absf(player.position.z) <= minf(edge, CART_PARK_LINE)
-	var along_hall := absf(player.position.z) < edge and absf(motion.x) > absf(motion.z)
-	if position_in_hall or along_hall:
+	# Follow throughout the usable hallway, even during purely vertical movement.
+	# Parking is only for a doorway/room, not for the edge of the walking lane.
+	var position_in_hall := absf(player.position.z) < edge
+	if position_in_hall:
 		cart_parked = ""
 		if absf(motion.x) > .012:
 			cart_side = -signf(motion.x)
@@ -1316,9 +1317,9 @@ func refresh_camera(delta: float) -> void:
 	camera_look = camera_look.lerp(look,easing)
 	camera_offset = camera_offset.lerp(angle,easing)
 	if started and not ended and not bench.visible and zone(player.position).is_empty():
-		# Keep the occupied roofs behind the hallway even while the doorstep
-		# menu or the tail of a room-camera transition is still on screen.
-		camera_offset.z = minf(camera_offset.z,camera_offset.y * (MAIN_ANGLE.z / MAIN_ANGLE.y))
+		# Keep the projected front roof beyond the widened walking lane and cart.
+		# Decouple this visual clearance from the physical hallway collision.
+		camera_offset.z = minf(camera_offset.z,camera_offset.y * .42)
 	camera_zoom = lerpf(camera_zoom,zoom,easing)
 	camera.size = camera_zoom
 	camera.position = camera_look+camera_offset
@@ -1908,7 +1909,7 @@ func make_scuttle_route(room_id: String, start: Vector3) -> PackedVector3Array:
 	var place: Vector3 = points[room_id]
 	var direction := signf(place.z)
 	var doorway := Vector3(place.x, .025, direction * 2.53)
-	var hall := Vector3(place.x, .025, direction * .30)
+	var hall := Vector3(place.x, .025, 0.0)
 	if absf(start.z) < absf(doorway.z):
 		return PackedVector3Array([start, Vector3(place.x, .025, start.z), hall])
 
@@ -2002,8 +2003,23 @@ func eviction_tick(delta: float) -> void:
 		"sad":
 			mood = "pleading"
 			if cinema_time >= pleading_duration():
+				# Also recover if the scuttle graph could not find a valid path.
+				var exit_point: Vector3 = points[cinema_room]
+				player.position = Vector3(exit_point.x, .025, 0.0)
+				route.clear()
+				destination = ""
+				room = ""
+				visit_room = ""
+				visit_until = 0.0
+				scuttle_route.clear()
+				scuttle_speed = 0.0
+				task_reaction = ""
+				task_reaction_time = 0.0
 				cinema = ""
 				cinema_room = ""
+				update_cart(Vector3.ZERO)
+				mood = ""
+				facing = Vector3.ZERO
 				banner.text = ""
 				header.show()
 				room_bar.show()
