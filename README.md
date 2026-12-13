@@ -41,6 +41,12 @@ I’m most proud of the paw-washing animation, actually. AI kept spitting out an
 
 I looked up footage of actual raccoons washing their paws and shared it with ChatGPT as a reference. I also added Godot-specific tooling so I could iterate on the animation in the game. Breaking down what looked wrong frame by frame helped me get much better results than just asking for cuter paws again.
 
+## Play in a browser
+
+The Godot **Web** export uses the same keyboard and mouse controls as the desktop game. A recent desktop browser with WebGL 2 is recommended.
+
+To publish it on GitHub Pages, select **GitHub Actions** in **Settings → Pages** and run **Publish browser game** from the **Actions** tab. Once Pages is active, pushes to `main` rebuild the published game.
+
 ## Run locally
 
 1. Install **Godot 4.7.2** and download or clone the project.

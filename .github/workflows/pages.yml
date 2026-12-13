@@ -1,0 +1,46 @@
+name: Publish browser game
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/checkout@v4
+
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.7.2
+          use-dotnet: false
+          include-templates: true
+
+      - name: Export Web build
+        run: |
+          mkdir -p "$RUNNER_TEMP/raccoon-web"
+          godot --headless --path . --editor --import
+          godot --headless --path . --export-release Web "$RUNNER_TEMP/raccoon-web/index.html"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/raccoon-web
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
