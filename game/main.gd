@@ -30,7 +30,7 @@ const FRONT_DESK_X := -13.72
 const SERV_X := 19.95
 const SERVICES := ["S", "P", "X"]
 const WALK_SPEED := 4.85
-const CART_CLEARANCE := 2.13
+const CART_CLEARANCE := 2.95
 const CARGO := {
 	"box":["closed_parcel",.43], "laptop":["laptop",.47], "books":["book_green",.49],
 	"snacks":["tin",.30], "tea":["tea_flask",.41], "homework":["paper",.39],
@@ -41,9 +41,13 @@ const CARGO := {
 	"printout":["paper",.50],
 }
 const CART_PARK_LINE := .74
-const FRONT_CART_PARK_LINE := .13
-const HALL_LANE := 1.23
-const FRONT_HALL_LANE := .85
+const FRONT_CART_PARK_LINE := .74
+# The floor clearance is physical, not a function of camera angle or bookings.
+const HALL_LANE := 1.55
+const FRONT_HALL_LANE := HALL_LANE
+const ROOM_THRESHOLD := 2.42
+const DOOR_HALF_WIDTH := .67
+const PACKED_FRONT_STOP := .42
 const VISITOR_ARRIVAL_TIME := .76
 const SCUTTLE_TIME := .55
 const SCUTTLE_SPEED := 8.5
@@ -332,6 +336,29 @@ func translucent_wall(mesh: MeshInstance3D, opacity: float) -> StandardMaterial3
 	return material
 
 
+# Project the floor footprints onto the roof plane from the current camera.
+# Cut away only foreground roofs that actually occlude the hall; never narrow the floor.
+func hall_roof_overlap(id: String) -> bool:
+	if not started or ended or not cinema.is_empty() or bench.visible or points[id].z <= 0.0:
+		return false
+	if absf(player.position.z) >= ROOM_THRESHOLD:
+		return false
+	var view := camera.global_basis.z
+	if view.y <= .01:
+		return false
+	var center: Vector3 = points[id]
+	var roof_rect := Rect2(center.x-3.45,2.05,6.90,5.38)
+	var paws := player.global_position + view*((2.325-player.global_position.y)/view.y)
+	var body := Rect2(paws.x-.85,paws.z-.28,1.70,.56)
+	if roof_rect.intersects(body):
+		return true
+	if cart_parked.is_empty():
+		var wheels := cart.global_position + view*((2.325-cart.global_position.y)/view.y)
+		var cart_footprint := Rect2(wheels.x-1.55,wheels.z-.70,3.10,1.40)
+		return roof_rect.intersects(cart_footprint)
+	return false
+
+
 func refresh_room_privacy() -> void:
 	var inside := zone(player.position)
 	for id: String in room_walls:
@@ -339,12 +366,13 @@ func refresh_room_privacy() -> void:
 		var cutaway := id == cinema_room and not cinema.is_empty()
 		var entering := guests.has(id) and float(guests[id].elapsed) < VISITOR_ARRIVAL_TIME
 		var solid := not cutaway and (inside == id or occupied)
-		room_roofs[id].visible = occupied and inside != id and not cutaway
+		var hall_cutaway := hall_roof_overlap(id)
+		room_roofs[id].visible = occupied and inside != id and not cutaway and not hall_cutaway
 		room_doors[id].visible = occupied and inside != id and not cutaway and not entering
 		solid_rooms[id] = solid
 		var facade_cutaway: bool = room_door_glass.has(id) and inside != id and (
-			player.position.z > .68 and player.position.z < 2.40 and
-			absf(player.position.x - points[id].x) < 4.10)
+			(hall_cutaway or (player.position.z > .68 and player.position.z < ROOM_THRESHOLD and
+			absf(player.position.x - points[id].x) < 4.10)))
 		if room_door_glass.has(id):
 			for door: MeshInstance3D in room_door_glass[id]:
 				door.material_override = room_door_glass[id][door] if facade_cutaway else null
@@ -1047,11 +1075,14 @@ func head_to(id: String) -> void:
 	destination = id
 	var target: Vector3 = points[id]
 	if game.open_rooms.has(id) and game.room_complete(id):
-		target.z = FRONT_HALL_LANE - .06 if target.z > 0.0 else -.88
-	var from := zone(player.position)
+		target.z = PACKED_FRONT_STOP if target.z > 0.0 else -.88
+	var from := zone(player.position) if absf(player.position.z) >= ROOM_THRESHOLD else ""
 	if from != id and not from.is_empty():
 		append_room_exit(from)
 		route.append(Vector3(points[from].x,.025,0))
+	elif from.is_empty() and absf(player.position.z) > hall_edge(player.position.z):
+		# Back out of the narrow doorway before walking sideways to another room.
+		route.append(Vector3(player.position.x,.025,0))
 	if from != id:
 		route.append(Vector3(target.x,.025,0))
 	route.append(target + Vector3.UP*.025)
@@ -1082,22 +1113,27 @@ func walkable(at: Vector3, before: Vector3) -> bool:
 	var into := zone(at)
 	if into == "P" and not game.sheet.has("sent"):
 		return false
-	# Leave space on the camera-facing side for the projected roof and the player's paws.
-	if depth >= hall_edge(at.z) and depth < 2.42:
+	# The entire corridor is always walkable. Only the doorway throat depends on a booking.
+	if depth <= hall_edge(at.z):
+		return true
+	if depth < ROOM_THRESHOLD:
 		for id: String in points:
 			if signf(points[id].z) != signf(at.z):
 				continue
 			var offset := absf(at.x-points[id].x)
 			if id in SERVICES and offset < 1.01:
 				return id != "P" or game.sheet.has("sent")
-			if offset < .67:
-				return game.can_enter(id) or depth < absf(before.z) or (from == id and not game.room_complete(id))
+			if offset <= DOOR_HALF_WIDTH:
+				# A closed door blocks entering, never retreating from its own throat.
+				var retreating := signf(before.z) == signf(at.z) and depth < absf(before.z)
+				return game.can_enter(id) or retreating
 		return false
-	if depth >= 2.42 and into.is_empty():
+	if depth >= ROOM_THRESHOLD and into.is_empty():
 		return false
 	if not from.is_empty() and not into.is_empty() and from != into:
 		return false
-	if from.is_empty() and game.open_rooms.has(into) and not game.can_enter(into):
+	if game.open_rooms.has(into) and not game.can_enter(into) and (
+			from != into or absf(before.z) < ROOM_THRESHOLD):
 		return false
 	if game.open_rooms.has(into) and absf(at.x-points[into].x) > 3.13:
 		return false
@@ -1109,6 +1145,11 @@ func collision_step(origin: Vector3, movement: Vector3) -> Vector3:
 	var steps := maxi(1,ceili(movement.length()/.09))
 	var stride := movement/steps
 	for i in range(steps):
+		# Preserve full diagonal motion where it is legal; slide only on actual obstacles.
+		var diagonal := current + stride
+		if walkable(diagonal,current):
+			current = diagonal
+			continue
 		var next_x := current + Vector3(stride.x,0,0)
 		if walkable(next_x,current):
 			current = next_x
@@ -1127,10 +1168,7 @@ func walking(delta: float) -> void:
 		player.position = collision_step(before,Vector3(input.x,0,input.y)*WALK_SPEED*delta)
 	elif not route.is_empty():
 		if game.open_rooms.has(destination) and not game.can_visit_station(destination):
-			var blocked := destination
-			destination = ""
-			exit_walk(blocked)
-			show_notice("Someone got to that room first.")
+			cancel_room_approach(destination)
 		if route.is_empty():
 			return
 		var next := before.move_toward(route[0],WALK_SPEED*delta)
@@ -1148,12 +1186,11 @@ func walking(delta: float) -> void:
 			if not game.open_rooms.has(id) or game.can_visit_station(id):
 				open_station(id)
 			else:
-				show_notice("Someone got to that room first.")
-				exit_walk(id)
+				cancel_room_approach(id)
 	var move: Vector3 = player.position-before
 	if move.length_squared() > .00001:
 		room = zone(player.position)
-		if absf(player.position.z) < hall_edge(player.position.z):
+		if absf(player.position.z) <= hall_edge(player.position.z):
 			visit_room = ""
 		elif game.open_rooms.has(room) and room != visit_room and game.can_enter(room):
 			visit_room = room
@@ -1171,9 +1208,8 @@ func walking(delta: float) -> void:
 
 func update_cart(motion: Vector3) -> void:
 	var edge := hall_edge(player.position.z)
-	# Follow throughout the usable hallway, even during purely vertical movement.
-	# Parking is only for a doorway/room, not for the edge of the walking lane.
-	var position_in_hall := absf(player.position.z) < edge
+	# Follow throughout the hallway, including during purely vertical movement.
+	var position_in_hall := absf(player.position.z) <= edge + .0001
 	if position_in_hall:
 		cart_parked = ""
 		if absf(motion.x) > .012:
@@ -1259,9 +1295,29 @@ func append_room_exit(id: String) -> void:
 func exit_walk(id: String) -> void:
 	var target: Vector3 = points[id]
 	route.clear()
-	if zone(player.position) == id and absf(player.position.z) >= 2.42:
+	if zone(player.position) == id and absf(player.position.z) >= ROOM_THRESHOLD:
 		append_room_exit(id)
-	route.append(Vector3(target.x,.025,0))
+		route.append(Vector3(target.x,.025,0))
+	else:
+		# A retreat through the doorway must keep its current x until it reaches the hall.
+		route.append(Vector3(player.position.x,.025,0))
+
+
+func cancel_room_approach(id: String) -> void:
+	var target: Vector3 = points[id]
+	destination = ""
+	route.clear()
+	if visit_room == id:
+		visit_room = ""
+		visit_until = 0.0
+	var in_throat := signf(player.position.z) == signf(target.z) and (
+		absf(player.position.z) > hall_edge(player.position.z) and
+		absf(player.position.x-target.x) <= DOOR_HALF_WIDTH + .01)
+	if in_throat or (zone(player.position) == id and absf(player.position.z) >= ROOM_THRESHOLD):
+		exit_walk(id)
+	else:
+		update_cart(Vector3.ZERO)
+	show_notice("Someone got to that room first.")
 
 
 func set_reception_footing(actor: Node3D) -> void:
@@ -1316,10 +1372,6 @@ func refresh_camera(delta: float) -> void:
 	var easing := 1.0 if snap else minf(1.0,delta*6.0)
 	camera_look = camera_look.lerp(look,easing)
 	camera_offset = camera_offset.lerp(angle,easing)
-	if started and not ended and not bench.visible and zone(player.position).is_empty():
-		# Keep the projected front roof beyond the widened walking lane and cart.
-		# Decouple this visual clearance from the physical hallway collision.
-		camera_offset.z = minf(camera_offset.z,camera_offset.y * .42)
 	camera_zoom = lerpf(camera_zoom,zoom,easing)
 	camera.size = camera_zoom
 	camera.position = camera_look+camera_offset
@@ -1836,8 +1888,9 @@ func begin_arrival(id: String) -> void:
 	guest.assign_character(draw_student())
 	var place: Vector3 = points[id]
 	var direction := signf(place.z)
-	var interrupts := zone(player.position) == id and cinema.is_empty()
-	guest.set_foreground(interrupts)
+	var interrupts := zone(player.position) == id and absf(player.position.z) >= ROOM_THRESHOLD and cinema.is_empty()
+	# Walking sprites must be occluded by actual wall geometry, including during eviction.
+	guest.set_foreground(false)
 	var standing_side := -1.0 if interrupts and player.position.x > place.x+.32 else 1.0
 	var first := Vector3(place.x,.02,direction*.79)
 	var last := Vector3(place.x+1.57*standing_side,.02,direction*3.08)
@@ -1847,6 +1900,11 @@ func begin_arrival(id: String) -> void:
 	guest.show()
 	guests[id] = {"from":first,"to":last,"elapsed":0.0}
 	if not interrupts:
+		var in_throat := signf(player.position.z) == direction and (
+			absf(player.position.z) > hall_edge(player.position.z) and
+			absf(player.position.x-place.x) <= DOOR_HALF_WIDTH + .01)
+		if cinema.is_empty() and (in_throat or (destination == id and not game.can_visit_station(id))):
+			cancel_room_approach(id)
 		return
 	close_station()
 	route.clear()
@@ -1881,7 +1939,7 @@ func visit_tick(delta: float) -> void:
 			entry.elapsed += delta
 			var approach := minf(entry.elapsed / VISITOR_ARRIVAL_TIME, 1.0)
 			visitor.position = entry.from.lerp(entry.to,approach)
-			visitor.position.x = lerpf(entry.from.x,entry.to.x,smoothstep(.52,1.0,approach))
+			visitor.position.x = lerpf(entry.from.x,entry.to.x,smoothstep(.76,1.0,approach))
 			visitor.walk(visitor.position - previous)
 		elif not in_cutscene or cinema == "sad":
 			var seat := student_seat(id)
@@ -2003,9 +2061,9 @@ func eviction_tick(delta: float) -> void:
 		"sad":
 			mood = "pleading"
 			if cinema_time >= pleading_duration():
-				# Also recover if the scuttle graph could not find a valid path.
-				var exit_point: Vector3 = points[cinema_room]
-				player.position = Vector3(exit_point.x, .025, 0.0)
+				# Normally the scuttle is already in the hall; recover only if its route failed.
+				if absf(player.position.z) > hall_edge(player.position.z):
+					player.position = Vector3(points[cinema_room].x,.025,0)
 				route.clear()
 				destination = ""
 				room = ""

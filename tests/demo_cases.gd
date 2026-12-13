@@ -168,8 +168,8 @@ func test_eviction() -> void:
 	tick(.95)
 	expect(world.cinema == "speech" and not world.room_roofs.F.visible and not world.bench.visible,
 		"Student arrival interrupts the task and cuts away the roof")
-	expect(world.player.sprite.no_depth_test and world.room_visitors.F.sprite.no_depth_test,
-		"Speaking characters render in front of the eviction walls")
+	expect(world.player.sprite.no_depth_test and not world.room_visitors.F.sprite.no_depth_test,
+		"The raccoon stays visible while the visitor respects the room geometry")
 	for entry: Array in world.room_walls.F:
 		expect(entry[0].visible and entry[0].material_override == entry[1],
 			"Room F walls stay visible and translucent")
@@ -186,7 +186,7 @@ func test_eviction() -> void:
 		var step: Vector3 = world.player.position
 		for obstacle: Rect2 in world.furniture:
 			expect(not obstacle.has_point(Vector2(step.x, step.z)), "The raccoon does not cross furniture")
-		if absf(step.z) >= 1.30 and absf(step.z) < 2.42:
+		if absf(step.z) >= world.HALL_LANE and absf(step.z) < world.ROOM_THRESHOLD:
 			expect(is_equal_approx(step.x, place.x), "The raccoon crosses the wall at the doorway")
 		expect(not world.player.sprite.no_depth_test or world.cinema == "sad",
 			"The dash uses scene depth")
@@ -196,8 +196,8 @@ func test_eviction() -> void:
 			expect(false, "The raccoon leaves within the duration of the dash")
 			break
 	tick(world.pleading_duration() + .08)
-	expect(world.cinema.is_empty() and world.room_roofs.F.visible and student.current_pose == "seated",
-		"Occupied roof returns after the student sits")
+	expect(world.cinema.is_empty() and (world.room_roofs.F.visible or world.hall_roof_overlap("F")) and student.current_pose == "seated",
+		"Occupied roof returns wherever it clears the hallway")
 	expect(not student.sprite.no_depth_test and student.sprite.render_priority == 0 and not world.player.sprite.no_depth_test,
 		"Both actors restore normal depth testing")
 	expect(world.game.evictions == 1 and world.read_checkpoint().night.progress.lining.placed.has("corner0"),

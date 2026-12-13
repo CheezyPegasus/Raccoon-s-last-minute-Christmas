@@ -49,13 +49,10 @@ func model_bounds(model: Node3D) -> AABB:
 
 
 func check_hall_roof_clearance() -> void:
-	var toward_camera: Vector3 = world.camera.global_basis.z
-	var projection := toward_camera.z / toward_camera.y
-	var paws: Vector3 = world.player.global_position
-	var wheels := model_bounds(world.cart)
-	check(paws.z + (2.325 - paws.y) * projection < 1.96 and
-		wheels.end.z + (2.325 - wheels.position.y) * projection < 1.96,
-		"hall camera keeps paws and cart wheels outside the projected room roof")
+	for id: String in world.room_roofs:
+		if world.hall_roof_overlap(id):
+			check(not world.room_roofs[id].visible,"occluding roof is cut away: "+id)
+	check(not world.player.sprite.no_depth_test,"hallway movement retains world depth")
 
 
 func check_ending_alignment() -> void:
@@ -362,9 +359,15 @@ func run() -> void:
 	tick(.2)
 	Input.action_release("left")
 	check(world.cart.position.x > world.player.position.x+1.8,"cart clears the raccoon when walking reverses")
+	for motion: Vector3 in [Vector3.RIGHT,Vector3.LEFT]:
+		world.update_cart(motion)
+		check(absf(world.towing_grip.global_position.x-world.player.global_position.x) > 1.15,
+			"the cart grip clears the tail in both directions")
 	var occupied_door: Vector3 = world.points.B
-	check(not world.walkable(Vector3(occupied_door.x,.025,-1.31),
-		Vector3(occupied_door.x,.025,-1.20)),"keyboard walking stops before a closed door")
+	check(world.walkable(Vector3(occupied_door.x,.025,-1.40),
+		Vector3(occupied_door.x,.025,-1.30)),"the whole hallway remains open beside a closed door")
+	check(not world.walkable(Vector3(occupied_door.x,.025,-1.60),
+		Vector3(occupied_door.x,.025,-1.50)),"keyboard walking stops at the closed doorway")
 	var saved_position: Vector3 = world.player.position
 	var mail_center: Vector3 = world.points.G
 	make_room_open("G")
@@ -390,6 +393,40 @@ func run() -> void:
 			check(visitor.identity not in seated_identities, "Initial students have distinct identities")
 			seated_identities.append(visitor.identity)
 	check(seated_identities.size() == 6, "Six initially occupied rooms")
+	# Exercise a booking at the precise instant of entering, for each room row.
+	var original_hall: Vector3 = world.player.position
+	for id: String in ["B","H"]:
+		var room_center: Vector3 = world.points[id]
+		var side := signf(room_center.z)
+		var hall := Vector3(room_center.x+.9,.025,side*1.35)
+		var slide: Vector3 = world.collision_step(hall,Vector3(1.0,0,side*.10))
+		check(slide.x > hall.x+.95 and absf(slide.z) > absf(hall.z)+.08,
+			"full diagonal movement beside occupied room "+id)
+		var edge := Vector3(room_center.x+.30,.025,side*2.39)
+		check(not world.walkable(edge+Vector3(0,0,side*.06),edge),
+			"a step across the room threshold cannot enter a newly booked room: "+id)
+		world.player.position = edge
+		world.destination = id
+		world.route.clear()
+		world.route.append(room_center)
+		world.update_cart(Vector3(0,0,side))
+		var count: int = world.game.evictions
+		world.begin_arrival(id)
+		check(world.destination.is_empty() and world.cinema.is_empty() and world.game.evictions == count,
+			"a booking in the doorway cancels entry without a false eviction: "+id)
+		for frame in range(30):
+			world.walking(1.0/60.0)
+			world.visit_tick(1.0/60.0)
+		check(absf(world.player.position.z) < world.HALL_LANE and world.cart_parked.is_empty(),
+			"retreat from occupied doorway reconnects the cart: "+id)
+		check(not world.room_visitors[id].sprite.no_depth_test and
+			world.room_visitors[id].sprite.billboard == BaseMaterial3D.BILLBOARD_FIXED_Y,
+			"arriving student stays upright and depth-tested: "+id)
+		for frame in range(120):
+			world.visit_tick(1.0/60.0)
+	world.player.position = original_hall
+	world.route.clear()
+	world.update_cart(Vector3.ZERO)
 	var hall_position: Vector3 = world.player.position
 	for id: String in ["B","D","G","H"]:
 		var front: Vector3 = world.points[id]
@@ -486,10 +523,11 @@ func run() -> void:
 			"Room F walls stay translucent behind the characters")
 	check(world.speaker.current_pose == "talking", "Visitor uses the speaking pose")
 	check(world.player.current_pose == "panicked", "Sweat-bead reaction during visitor speech")
-	check(world.player.sprite.no_depth_test and world.speaker.sprite.no_depth_test,
-		"both characters draw in front of furniture and floor trim during eviction")
-	check(world.player.sprite.render_priority > 2 and world.speaker.sprite.render_priority > 2,
-		"both transparent character sprites draw after the eviction backdrop")
+	check(world.player.sprite.no_depth_test and not world.speaker.sprite.no_depth_test,
+		"the staged raccoon stays visible and the student respects world depth")
+	check(world.speaker.sprite.billboard == BaseMaterial3D.BILLBOARD_FIXED_Y and
+		world.speaker.sprite.alpha_cut == SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS,
+		"standing students are upright and render opaque pixels into depth")
 	await take("04-visitor")
 	tick(2.86)
 	check(world.pop.visible,"three-second speech does not close early")
@@ -517,7 +555,8 @@ func run() -> void:
 	check(world.cinema == "sad","the pleading beat stays up until the eviction sound can finish")
 	tick(.10)
 	check(world.cinema.is_empty(),"movement returns after the sad beat")
-	check(world.header.visible and world.room_roofs.F.visible,"game panels and roof return after the eviction")
+	check(world.header.visible and (world.room_roofs.F.visible or world.hall_roof_overlap("F")),
+		"game panels and unobstructed roofs return after eviction")
 	check(world.room_visitors.F.current_pose == "seated","the visitor reaches the seat after the raccoon leaves")
 	check(not world.speaker.sprite.no_depth_test,"the visitor returns to normal depth after eviction")
 	check(not world.player.sprite.no_depth_test and absf(world.player.position.z) < .40,
@@ -526,26 +565,20 @@ func run() -> void:
 		"cart is reattached before movement resumes after eviction")
 	check(world.player.current_pose == "idle" and world.visit_room.is_empty(),
 		"eviction restores the idle pose and clears the old room visit")
-	var recovered_x: float = world.player.position.x
+	var recovered: Vector3 = world.player.position
 	await take("37-after-eviction")
 	Input.action_press("down")
 	Input.action_press("right")
 	tick(.37)
 	Input.action_release("down")
 	Input.action_release("right")
-	check(world.player.position.x > recovered_x + .5 and world.player.position.z > .5,
-		"post-eviction diagonal travel has useful lateral and front-hall clearance")
+	check(world.player.position.x > recovered.x+.8 and world.player.position.z > recovered.z+.8,
+		"post-eviction diagonal movement is not clipped by the occupied doorway")
 	check(world.cart_parked.is_empty() and world.towing_grip.visible and
 		is_equal_approx(world.cart.position.x,world.player.position.x + world.cart_side * world.CART_CLEARANCE),
 		"cart continues following at the front hallway edge")
 	check_hall_roof_clearance()
-	var paws: Vector2 = world.camera.unproject_position(world.player.global_position)
-	var roof_ray: Variant = Plane(Vector3.UP,2.325).intersects_ray(
-		world.camera.project_ray_origin(paws),world.camera.project_ray_normal(paws))
-	check(world.player.position.z < world.FRONT_HALL_LANE and roof_ray != null and roof_ray.z < 2.0,
-		"diagonal movement after eviction keeps the paws in front of the restored roof")
-	check(world.room_roofs.F.visible and not world.speaker.sprite.no_depth_test,
-		"the occupied room stays visible and the visitor stays below the glass")
+	check(not world.speaker.sprite.no_depth_test,"the seated student retains normal depth")
 	await take("37a-walking-after-eviction")
 	if not capture_dir.is_empty():
 		world.room_roofs.F.hide()
@@ -588,7 +621,7 @@ func run() -> void:
 	check(world.room_visitors.F.visible and world.room_visitors.F.current_pose.begins_with("walk"),
 		"a student walks into an already packed room")
 	tick(2.1)
-	check(world.game.room_occupied("F") and world.room_roofs.F.visible and
+	check(world.game.room_occupied("F") and (world.room_roofs.F.visible or world.hall_roof_overlap("F")) and
 		world.room_visitors.F.current_pose == "seated" and not world.room_visitors.F.sprite.no_depth_test,
 		"the packed-room student sits beneath the frosted roof")
 	await take("41-packed-room-occupied")
@@ -602,8 +635,8 @@ func run() -> void:
 	check(world.game.room_occupied("F") and world.game.can_visit_station("F"),
 		"the player can return to search a packed room even after a student arrives")
 	move_to_room("F")
-	check(world.room_roofs.F.visible and world.zone(world.player.position).is_empty(),
-		"the packed-room menu opens from the hall with its roof still visible")
+	check((world.room_roofs.F.visible or world.hall_roof_overlap("F")) and world.zone(world.player.position).is_empty(),
+		"the packed-room menu opens from the hall without crossing the door")
 	check_hall_roof_clearance()
 	await take("42-packed-room-doorway")
 	world.back_out()

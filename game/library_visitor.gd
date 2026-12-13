@@ -68,6 +68,12 @@ func set_pose(id: String, facing := Vector3.ZERO) -> void:
 	if current_pose != id:
 		current_pose = id
 		sprite.texture = frames[id]
+		# Keep standing feet anchored to the floor instead of tilting the entire
+		# sprite into the doorway with the overhead camera. Write opaque pixels
+		# into depth before the transparent wall/roof pass.
+		var standing := id != "seated"
+		sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y if standing else BaseMaterial3D.BILLBOARD_ENABLED
+		sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS if standing else SpriteBase3D.ALPHA_CUT_DISABLED
 	sprite.position.y = 0.0
 	var camera := get_viewport().get_camera_3d()
 	if camera != null and facing.length_squared() > .0001:
